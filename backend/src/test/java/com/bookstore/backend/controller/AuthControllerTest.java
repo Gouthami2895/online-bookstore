@@ -97,6 +97,7 @@ class AuthControllerTest {
                 }
                 """))
                 .andExpect(status().isOk());
+        verify(authService).login(any(LoginRequest.class));
     }
 
     @Test
@@ -114,6 +115,8 @@ class AuthControllerTest {
                     "password": "WrongPassword"
                 }
                 """))
+
                 .andExpect(status().isUnauthorized());
+        verify(authService).login(any(LoginRequest.class));
     }
 }
