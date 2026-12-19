@@ -6,6 +6,7 @@ import com.bookstore.backend.entity.User;
 import com.bookstore.backend.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.security.authentication.BadCredentialsException;
 
 @Service
 public class AuthService {
@@ -36,6 +37,15 @@ public class AuthService {
     }
 
     public void login(LoginRequest request) {
-        throw new UnsupportedOperationException("Not implemented");
+
+        User user = userRepository.findByEmail(request.email())
+                .orElseThrow(() ->
+                        new BadCredentialsException("Invalid credentials"));
+
+        if (!passwordEncoder.matches(
+                request.password(), user.getPassword())) {
+
+            throw new BadCredentialsException("Invalid credentials");
+        }
     }
 }
