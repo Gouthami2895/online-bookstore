@@ -34,7 +34,8 @@ class BookControllerTest {
                 1L,
                 "Clean Code",
                 "Robert C. Martin",
-                new BigDecimal("599.00")
+                new BigDecimal("599.00"),
+                20
         );
 
         when(bookService.getAllBooks())
@@ -49,7 +50,8 @@ class BookControllerTest {
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].title").value("Clean Code"))
                 .andExpect(jsonPath("$[0].author").value("Robert C. Martin"))
-                .andExpect(jsonPath("$[0].price").value(599.00));
+                .andExpect(jsonPath("$[0].price").value(599.00))
+                .andExpect(jsonPath("$[0].stockQuantity").value(20));
     }
 
     @Test

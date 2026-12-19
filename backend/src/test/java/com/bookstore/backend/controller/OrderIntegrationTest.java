@@ -69,6 +69,7 @@ class OrderIntegrationTest {
         testBook = bookRepository.save(
                 new Book(null, "Java", "Author",
                         new BigDecimal("500.00")));
+        testBook.setStockQuantity(20);
     }
 
     private void addBookToCart() {
@@ -213,5 +214,55 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .with(user(email)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldReduceStockAfterCheckout() throws Exception {
+
+        placeOrder();
+
+        Book updatedBook = bookRepository
+                .findById(testBook.getId())
+                .orElseThrow();
+
+        assertEquals(18, updatedBook.getStockQuantity());
+    }
+
+    @Test
+    void shouldRestoreStockAfterCancellation() throws Exception {
+
+        Long orderId = placeOrder();
+
+        mockMvc.perform(
+                        patch("/api/orders/{id}/cancel", orderId)
+                                .with(user(email))
+                                .with(csrf()))
+                .andExpect(status().isOk());
+
+        Book updatedBook = bookRepository
+                .findById(testBook.getId())
+                .orElseThrow();
+
+        assertEquals(20, updatedBook.getStockQuantity());
+    }
+
+    @Test
+    void shouldRejectCheckoutWhenStockIsInsufficient()
+            throws Exception {
+
+        addBookToCart();
+
+        testBook.setStockQuantity(1);
+        bookRepository.saveAndFlush(testBook);
+
+        mockMvc.perform(post("/api/orders")
+                        .with(user(email))
+                        .with(csrf()))
+                .andExpect(status().isConflict());
+
+        assertFalse(cartItemRepository
+                .findAllByUserEmail(email).isEmpty());
+
+        assertEquals(1, testBook.getStockQuantity());
     }
 }

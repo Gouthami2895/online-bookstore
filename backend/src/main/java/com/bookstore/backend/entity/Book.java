@@ -20,6 +20,9 @@ public class Book {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal price;
 
+    @Column(nullable = false)
+    private int stockQuantity;
+
     protected Book() {
     }
 
@@ -45,5 +48,40 @@ public class Book {
 
     public BigDecimal getPrice() {
         return price;
+    }
+
+    public int getStockQuantity() {
+        return stockQuantity;
+    }
+
+    public void setStockQuantity(int stockQuantity) {
+        if (stockQuantity < 0) {
+            throw new IllegalArgumentException(
+                    "Stock cannot be negative");
+        }
+
+        this.stockQuantity = stockQuantity;
+    }
+
+    public boolean hasEnoughStock(int quantity) {
+        return quantity > 0 && stockQuantity >= quantity;
+    }
+
+    public void reduceStock(int quantity) {
+        if (!hasEnoughStock(quantity)) {
+            throw new IllegalArgumentException(
+                    "Insufficient stock");
+        }
+
+        this.stockQuantity -= quantity;
+    }
+
+    public void restoreStock(int quantity) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException(
+                    "Quantity must be positive");
+        }
+
+        this.stockQuantity += quantity;
     }
 }

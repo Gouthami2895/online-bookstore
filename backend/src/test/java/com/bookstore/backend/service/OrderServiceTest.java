@@ -3,7 +3,7 @@ package com.bookstore.backend.service;
 import com.bookstore.backend.dto.OrderResponse;
 import com.bookstore.backend.entity.*;
 import com.bookstore.backend.repository.*;
-
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -32,6 +32,9 @@ class OrderServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private BookRepository bookRepository;
+
     @InjectMocks
     private OrderService orderService;
 
@@ -43,6 +46,11 @@ class OrderServiceTest {
     private final Book book =
             new Book(1L, "Java", "Author",
                     new BigDecimal("500.00"));
+
+    @BeforeEach
+    void setUp() {
+        book.setStockQuantity(20);
+    }
 
     @Test
     void shouldPlaceOrderSuccessfully() {
@@ -58,6 +66,9 @@ class OrderServiceTest {
         when(orderRepository.save(any(Order.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(bookRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
+
         OrderResponse response = orderService.placeOrder(email);
 
         assertEquals(OrderStatus.PLACED, response.status());
@@ -68,6 +79,8 @@ class OrderServiceTest {
 
         verify(orderRepository).save(any(Order.class));
         verify(cartItemRepository).deleteAll(List.of(cartItem));
+
+        assertEquals(18, book.getStockQuantity());
     }
 
     @Test
@@ -136,10 +149,14 @@ class OrderServiceTest {
         when(orderRepository.findOrderByIdAndUserEmail(1L, email))
                 .thenReturn(Optional.of(order));
 
+        when(bookRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
+
         OrderResponse response =
                 orderService.cancelOrder(email, 1L);
 
         assertEquals(OrderStatus.CANCELLED, response.status());
+        assertEquals(21, book.getStockQuantity());
     }
 
     @Test
@@ -156,5 +173,35 @@ class OrderServiceTest {
                 () -> orderService.cancelOrder(email, 1L));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+    }
+
+    @Test
+    void shouldRejectOrderWhenStockIsInsufficient() {
+
+        book.setStockQuantity(1);
+
+        CartItem cartItem = new CartItem(user, book, 2);
+
+        when(userRepository.findUserByEmail(email))
+                .thenReturn(Optional.of(user));
+
+        when(cartItemRepository.findAllByUserEmail(email))
+                .thenReturn(List.of(cartItem));
+
+        when(bookRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> orderService.placeOrder(email));
+
+        assertEquals(HttpStatus.CONFLICT,
+                exception.getStatusCode());
+
+        assertEquals(1, book.getStockQuantity());
+
+        verify(orderRepository, never()).save(any());
+
+        verify(cartItemRepository, never()).deleteAll(anyList());
     }
 }
