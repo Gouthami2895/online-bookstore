@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.bookstore.backend.config.SecurityConfig;
 import org.springframework.context.annotation.Import;
+import com.bookstore.backend.dto.LoginRequest;
+import org.springframework.security.authentication.BadCredentialsException;
 
 @WebMvcTest(AuthController.class)
 @Import(SecurityConfig.class)
@@ -80,5 +82,38 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(authService);
+    }
+
+    @Test
+    void shouldLoginSuccessfullyWithValidCredentials() throws Exception {
+
+        mockMvc.perform(post("/api/auth/login")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                {
+                    "email": "gouthami@example.com",
+                    "password": "Password@123"
+                }
+                """))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldRejectInvalidLoginCredentials() throws Exception {
+
+        doThrow(new BadCredentialsException("Invalid credentials"))
+                .when(authService).login(any(LoginRequest.class));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                {
+                    "email": "gouthami@example.com",
+                    "password": "WrongPassword"
+                }
+                """))
+                .andExpect(status().isUnauthorized());
     }
 }

@@ -1,5 +1,6 @@
 package com.bookstore.backend.service;
 
+import com.bookstore.backend.dto.LoginRequest;
 import com.bookstore.backend.dto.RegisterRequest;
 import com.bookstore.backend.entity.User;
 import com.bookstore.backend.repository.UserRepository;
@@ -32,5 +33,9 @@ public class AuthService {
         );
 
         userRepository.save(user);
+    }
+
+    public void login(LoginRequest request) {
+        throw new UnsupportedOperationException("Not implemented");
     }
 }
