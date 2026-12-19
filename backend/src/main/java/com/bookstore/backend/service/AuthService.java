@@ -1,9 +1,12 @@
 package com.bookstore.backend.service;
 
 import com.bookstore.backend.dto.RegisterRequest;
+import com.bookstore.backend.entity.User;
 import com.bookstore.backend.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
 
+@Service
 public class AuthService {
 
     private final UserRepository userRepository;
@@ -16,6 +19,18 @@ public class AuthService {
     }
 
     public void register(RegisterRequest request) {
-        // Implementation pending
+
+        if (userRepository.existsByEmail(request.email())) {
+            throw new IllegalArgumentException(
+                    "Email already registered");
+        }
+
+        User user = new User(
+                request.name(),
+                request.email(),
+                passwordEncoder.encode(request.password())
+        );
+
+        userRepository.save(user);
     }
 }
