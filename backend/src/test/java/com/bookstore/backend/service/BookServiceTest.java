@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,5 +49,19 @@ class BookServiceTest {
         assertEquals("Robert C. Martin", result.get(0).author());
         assertEquals(new BigDecimal("599.00"),
                 result.get(0).price());
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenNoBooksExist() {
+
+        // Arrange
+        when(bookRepository.findAll())
+                .thenReturn(List.of());
+
+        // Act
+        List<BookResponse> result = bookService.getAllBooks();
+
+        // Assert
+        assertTrue(result.isEmpty());
     }
 }
