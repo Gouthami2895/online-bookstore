@@ -51,7 +51,7 @@ class CartServiceTest {
     @Test
     void shouldAddBookToCart() {
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(1L))
@@ -75,7 +75,7 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(1L))
@@ -102,7 +102,7 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
-        when(cartItemRepository.findAllByUser_Email(EMAIL))
+        when(cartItemRepository.findAllByUserEmail(EMAIL))
                 .thenReturn(List.of(item));
 
         CartResponse response = cartService.getCart(EMAIL);
@@ -155,7 +155,7 @@ class CartServiceTest {
     @Test
     void shouldRejectNonExistingBook() {
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(99L))
@@ -183,7 +183,7 @@ class CartServiceTest {
     @Test
     void shouldReturnEmptyCart() {
 
-        when(cartItemRepository.findAllByUser_Email(EMAIL))
+        when(cartItemRepository.findAllByUserEmail(EMAIL))
                 .thenReturn(List.of());
 
         CartResponse response = cartService.getCart(EMAIL);

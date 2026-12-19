@@ -9,7 +9,7 @@ import java.util.Optional;
 public interface CartItemRepository
         extends JpaRepository<CartItem, Long> {
 
-    List<CartItem> findAllByUser_Email(String email);
+    List<CartItem> findAllByUserEmail(String email);
 
     Optional<CartItem> findByUser_EmailAndBook_Id(
             String email, Long bookId);

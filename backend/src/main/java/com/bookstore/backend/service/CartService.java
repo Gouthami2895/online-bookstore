@@ -35,7 +35,7 @@ public class CartService {
 
     public void addItem(String email, AddToCartRequest request) {
 
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findUserByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "User not found"));
 
@@ -62,7 +62,7 @@ public class CartService {
     public CartResponse getCart(String email) {
 
         List<CartItemResponse> items =
-                cartItemRepository.findAllByUser_Email(email)
+                cartItemRepository.findAllByUserEmail(email)
                         .stream()
                         .map(this::toResponse)
                         .toList();
