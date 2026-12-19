@@ -19,6 +19,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/books")
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register")
+                        .permitAll()
                         .anyRequest()
                         .authenticated()
                 )
