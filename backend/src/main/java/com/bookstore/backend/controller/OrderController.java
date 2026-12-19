@@ -34,7 +34,7 @@ public class OrderController {
 
     @GetMapping("/{id}")
     public OrderResponse getOrder(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             Principal principal) {
 
         return orderService.getOrder(principal.getName(), id);
@@ -42,7 +42,7 @@ public class OrderController {
 
     @PatchMapping("/{id}/cancel")
     public OrderResponse cancelOrder(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             Principal principal) {
 
         return orderService.cancelOrder(principal.getName(), id);

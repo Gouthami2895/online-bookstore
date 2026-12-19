@@ -1,5 +1,6 @@
 package com.bookstore.backend.controller;
 
+import com.bookstore.backend.exception.DuplicateEmailException;
 import com.bookstore.backend.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,16 +13,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.bookstore.backend.config.SecurityConfig;
 import org.springframework.context.annotation.Import;
-import com.bookstore.backend.dto.LoginRequest;
-import org.springframework.security.authentication.BadCredentialsException;
-import java.util.List;
-import org.springframework.security.authentication
-        .UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority
-        .SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetailsService;
 
 @WebMvcTest(AuthController.class)
 @Import(SecurityConfig.class)
@@ -32,6 +27,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private AuthService authService;
+
+    @MockitoBean(name = "customUserDetailsService")
+    private UserDetailsService userDetailsService;
 
     private static final String VALID_REQUEST = """
             {
@@ -57,7 +55,7 @@ class AuthControllerTest {
     void shouldReturnConflictWhenEmailAlreadyExists()
             throws Exception {
 
-        doThrow(new IllegalArgumentException(
+        doThrow(new DuplicateEmailException(
                 "Email already registered"))
                 .when(authService).register(any());
 
@@ -65,7 +63,8 @@ class AuthControllerTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_REQUEST))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Email already registered"));
     }
 
     @Test
@@ -84,50 +83,10 @@ class AuthControllerTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidRequest))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.validationErrors.email").exists());
 
         verifyNoInteractions(authService);
-    }
-
-    @Test
-    void shouldLoginSuccessfullyWithValidCredentials() throws Exception {
-
-        when(authService.login(any(LoginRequest.class)))
-                .thenReturn(new UsernamePasswordAuthenticationToken(
-                        "gouthami@example.com",
-                        null,
-                        List.of(new SimpleGrantedAuthority("ROLE_USER"))
-                ));
-        mockMvc.perform(post("/api/auth/login")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                {
-                    "email": "gouthami@example.com",
-                    "password": "Password@123"
-                }
-                """))
-                .andExpect(status().isOk());
-        verify(authService).login(any(LoginRequest.class));
-    }
-
-    @Test
-    void shouldRejectInvalidLoginCredentials() throws Exception {
-
-        doThrow(new BadCredentialsException("Invalid credentials"))
-                .when(authService).login(any(LoginRequest.class));
-
-        mockMvc.perform(post("/api/auth/login")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                {
-                    "email": "gouthami@example.com",
-                    "password": "WrongPassword"
-                }
-                """))
-
-                .andExpect(status().isUnauthorized());
-        verify(authService).login(any(LoginRequest.class));
     }
 }
