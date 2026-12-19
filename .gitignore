@@ -1,0 +1,18 @@
+# IDE files
+.idea/
+*.iml
+.vscode/
+
+# Build artifacts
+target/
+node_modules/
+dist/
+
+# Environment and local database files
+.env
+.env.local
+*.mv.db
+*.trace.db
+
+# Logs
+*.log
