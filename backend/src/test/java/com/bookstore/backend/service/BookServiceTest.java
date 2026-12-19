@@ -36,6 +36,8 @@ class BookServiceTest {
                 new BigDecimal("599.00")
         );
 
+        book.setStockQuantity(20);
+
         when(bookRepository.findAll())
                 .thenReturn(List.of(book));
 
@@ -49,6 +51,7 @@ class BookServiceTest {
         assertEquals("Robert C. Martin", result.get(0).author());
         assertEquals(new BigDecimal("599.00"),
                 result.get(0).price());
+        assertEquals(20, result.get(0).stockQuantity());
     }
 
     @Test

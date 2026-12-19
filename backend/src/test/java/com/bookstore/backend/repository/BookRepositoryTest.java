@@ -31,6 +31,7 @@ class BookRepositoryTest {
                 new BigDecimal("599.00")
         );
 
+        book.setStockQuantity(20);
         Book savedBook = bookRepository.saveAndFlush(book);
         entityManager.clear();
 
@@ -48,6 +49,7 @@ class BookRepositoryTest {
         assertEquals("Robert C. Martin", retrievedBook.getAuthor());
         assertEquals(new BigDecimal("599.00"),
                 retrievedBook.getPrice());
+        assertEquals(20, retrievedBook.getStockQuantity());
     }
 
     @Test

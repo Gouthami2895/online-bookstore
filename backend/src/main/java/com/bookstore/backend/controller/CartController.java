@@ -41,7 +41,7 @@ public class CartController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateItem(
             Authentication authentication,
-            @PathVariable Long bookId,
+            @PathVariable("bookId") Long bookId,
             @Valid @RequestBody UpdateCartRequest request) {
 
         cartService.updateItem(
@@ -52,7 +52,7 @@ public class CartController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeItem(
             Authentication authentication,
-            @PathVariable Long bookId) {
+            @PathVariable("bookId") Long bookId) {
 
         cartService.removeItem(
                 authentication.getName(), bookId);

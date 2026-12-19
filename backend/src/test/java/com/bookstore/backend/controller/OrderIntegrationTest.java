@@ -7,6 +7,7 @@ import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartItemRepository;
 import com.bookstore.backend.repository.UserRepository;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +48,9 @@ class OrderIntegrationTest {
     @Autowired
     private CartItemRepository cartItemRepository;
 
+    @Autowired
+    private EntityManager entityManager;
+
     private MockMvc mockMvc;
 
     private String email;
@@ -66,10 +70,9 @@ class OrderIntegrationTest {
         testUser = userRepository.save(
                 new User("Test User", email, "password"));
 
-        testBook = bookRepository.save(
-                new Book(null, "Java", "Author",
-                        new BigDecimal("500.00")));
-        testBook.setStockQuantity(20);
+        Book book = new Book(null, "Java", "Author", new BigDecimal("500.00"));
+        book.setStockQuantity(20);
+        testBook = bookRepository.saveAndFlush(book);
     }
 
     private void addBookToCart() {
@@ -119,7 +122,12 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .with(user(email))
                         .with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message")
+                        .value("Cart is empty"))
+                .andExpect(jsonPath("$.path")
+                        .value("/api/orders"));
     }
 
     @Test
@@ -213,7 +221,8 @@ class OrderIntegrationTest {
 
         mockMvc.perform(post("/api/orders")
                         .with(user(email)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Invalid or missing CSRF token"));
     }
 
     @Test
@@ -221,6 +230,8 @@ class OrderIntegrationTest {
 
         placeOrder();
 
+        entityManager.flush();
+        entityManager.clear();
         Book updatedBook = bookRepository
                 .findById(testBook.getId())
                 .orElseThrow();
@@ -239,6 +250,8 @@ class OrderIntegrationTest {
                                 .with(csrf()))
                 .andExpect(status().isOk());
 
+        entityManager.flush();
+        entityManager.clear();
         Book updatedBook = bookRepository
                 .findById(testBook.getId())
                 .orElseThrow();
@@ -258,7 +271,8 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .with(user(email))
                         .with(csrf()))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Insufficient stock for Java"));
 
         assertFalse(cartItemRepository
                 .findAllByUserEmail(email).isEmpty());

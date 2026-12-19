@@ -45,8 +45,8 @@ class CartServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = mock(User.class);
-        book = mock(Book.class);
+        user = new User("Test User", EMAIL, "encoded-password");
+        book = new Book(1L, "Java Basics", "Test Author", new BigDecimal("500.00"));
         book.setStockQuantity(50);
     }
 
@@ -63,8 +63,6 @@ class CartServiceTest {
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.empty());
 
-        when(book.hasEnoughStock(anyInt()))
-                .thenReturn(true);
 
         cartService.addItem(
                 EMAIL, new AddToCartRequest(1L, 2));
@@ -90,8 +88,6 @@ class CartServiceTest {
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
 
-        when(book.hasEnoughStock(5))
-                .thenReturn(true);
 
         cartService.addItem(
                 EMAIL, new AddToCartRequest(1L, 3));
@@ -103,10 +99,6 @@ class CartServiceTest {
     @Test
     void shouldReturnCartWithTotalPrice() {
 
-        when(book.getId()).thenReturn(1L);
-        when(book.getTitle()).thenReturn("Java Basics");
-        when(book.getPrice())
-                .thenReturn(new BigDecimal("500.00"));
 
         CartItem item = new CartItem(user, book, 2);
 
@@ -131,8 +123,6 @@ class CartServiceTest {
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
-        when(book.hasEnoughStock(anyInt()))
-                .thenReturn(true);
 
         cartService.updateItem(
                 EMAIL, 1L, new UpdateCartRequest(4));

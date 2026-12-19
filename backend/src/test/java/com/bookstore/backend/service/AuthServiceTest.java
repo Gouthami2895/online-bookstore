@@ -1,22 +1,19 @@
 package com.bookstore.backend.service;
 
-import com.bookstore.backend.dto.LoginRequest;
 import com.bookstore.backend.dto.RegisterRequest;
 import com.bookstore.backend.entity.User;
+import com.bookstore.backend.exception.DuplicateEmailException;
 import com.bookstore.backend.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,9 +27,6 @@ class AuthServiceTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private AuthenticationManager authenticationManager;
 
     @InjectMocks
     private AuthService authService;
@@ -56,6 +50,8 @@ class AuthServiceTest {
 
         verify(userRepository).save(argThat(user ->
                 "encoded-password".equals(user.getPassword())
+                        && request.email().equals(user.getEmail())
+                        && request.name().equals(user.getName())
         ));
     }
 
@@ -71,56 +67,32 @@ class AuthServiceTest {
         when(userRepository.existsByEmail(request.email()))
                 .thenReturn(true);
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(DuplicateEmailException.class,
                 () -> authService.register(request));
 
         verify(userRepository, never()).save(any(User.class));
     }
 
     @Test
-    void shouldLoginSuccessfully() {
-
-        LoginRequest request = new LoginRequest(
-                "test@example.com",
-                "Password@123"
-        );
-
-        Authentication authentication =
-                new UsernamePasswordAuthenticationToken(
-                        request.email(),
-                        null,
-                        List.of(new SimpleGrantedAuthority("ROLE_USER"))
-                );
-
-        when(authenticationManager.authenticate(any(Authentication.class)))
-                .thenReturn(authentication);
-
-        Authentication result = authService.login(request);
-
-        assertTrue(result.isAuthenticated());
-        assertEquals(request.email(), result.getName());
-
-        verify(authenticationManager).authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.email(),
-                        request.password()
-                )
-        );
+    void shouldRejectRegistrationWhenDatabaseDetectsConcurrentDuplicate() {
+        RegisterRequest request = new RegisterRequest("Test User", "test@example.com", "Password@123");
+        when(userRepository.existsByEmail(request.email())).thenReturn(false, true);
+        when(passwordEncoder.encode(request.password())).thenReturn("encoded-password");
+        when(userRepository.save(any(User.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
+        assertThrows(DuplicateEmailException.class, () -> authService.register(request));
     }
 
     @Test
-    void shouldRejectInvalidCredentials() {
+    void shouldRejectPasswordExceedingBcryptByteLimit() {
+        RegisterRequest request = new RegisterRequest(
+                "Test User", "test@example.com", "é".repeat(37));
+        when(userRepository.existsByEmail(request.email())).thenReturn(false);
 
-        LoginRequest request = new LoginRequest(
-                "test@example.com",
-                "WrongPassword"
-        );
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> authService.register(request));
 
-        when(authenticationManager.authenticate(any(Authentication.class)))
-                .thenThrow(new BadCredentialsException(
-                        "Invalid credentials"));
-
-        assertThrows(BadCredentialsException.class,
-                () -> authService.login(request));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any(User.class));
     }
 }

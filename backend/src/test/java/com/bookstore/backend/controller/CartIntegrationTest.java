@@ -71,13 +71,9 @@ class CartIntegrationTest {
         MvcResult result = mockMvc.perform(
                         post("/api/auth/login")
                                 .with(csrf())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("""
-                                        {
-                                            "email": "%s",
-                                            "password": "Password@123"
-                                        }
-                                        """.formatted(email)))
+                                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                                .param("email", email)
+                                .param("password", "Password@123"))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -205,7 +201,9 @@ class CartIntegrationTest {
                                     "quantity": 0
                                 }
                                 """.formatted(bookId)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.validationErrors.quantity").exists());
     }
 
     @Test
@@ -231,5 +229,22 @@ class CartIntegrationTest {
                         .session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalQuantity").value(2));
+    }
+
+    @Test
+    void shouldRejectStockConflictWithoutChangingCart() throws Exception {
+        addBook(3);
+        mockMvc.perform(post("/api/cart/items").session(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"bookId":%d,"quantity":18}
+                                """.formatted(bookId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Insufficient stock for Java Basics"));
+
+        mockMvc.perform(get("/api/cart").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalQuantity").value(3))
+                .andExpect(jsonPath("$.totalPrice").value(1500));
     }
 }
