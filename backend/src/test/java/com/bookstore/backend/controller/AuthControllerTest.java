@@ -17,6 +17,11 @@ import com.bookstore.backend.config.SecurityConfig;
 import org.springframework.context.annotation.Import;
 import com.bookstore.backend.dto.LoginRequest;
 import org.springframework.security.authentication.BadCredentialsException;
+import java.util.List;
+import org.springframework.security.authentication
+        .UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority
+        .SimpleGrantedAuthority;
 
 @WebMvcTest(AuthController.class)
 @Import(SecurityConfig.class)
@@ -87,6 +92,12 @@ class AuthControllerTest {
     @Test
     void shouldLoginSuccessfullyWithValidCredentials() throws Exception {
 
+        when(authService.login(any(LoginRequest.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(
+                        "gouthami@example.com",
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                ));
         mockMvc.perform(post("/api/auth/login")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
