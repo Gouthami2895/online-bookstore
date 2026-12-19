@@ -16,6 +16,14 @@ public class BookService {
     }
 
     public List<BookResponse> getAllBooks() {
-        return List.of();
+        return bookRepository.findAll()
+                .stream()
+                .map(book -> new BookResponse(
+                        book.getId(),
+                        book.getTitle(),
+                        book.getAuthor(),
+                        book.getPrice()
+                ))
+                .toList();
     }
 }
