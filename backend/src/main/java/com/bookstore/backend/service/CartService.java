@@ -35,9 +35,7 @@ public class CartService {
 
     public void addItem(String email, AddToCartRequest request) {
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "User not found"));
+        User user = lockUser(email);
 
         Book book = bookRepository.findById(request.bookId())
                 .orElseThrow(() -> new ResponseStatusException(
@@ -52,6 +50,7 @@ public class CartService {
                 + request.quantity();
 
         validateQuantity(newQuantity);
+        validateStock(book, newQuantity);
 
         item.setQuantity(newQuantity);
 
@@ -62,7 +61,7 @@ public class CartService {
     public CartResponse getCart(String email) {
 
         List<CartItemResponse> items =
-                cartItemRepository.findAllByUser_Email(email)
+                cartItemRepository.findAllByUserEmail(email)
                         .stream()
                         .map(this::toResponse)
                         .toList();
@@ -86,7 +85,11 @@ public class CartService {
 
         validateQuantity(request.quantity());
 
+        lockUser(email);
+
         CartItem item = findCartItem(email, bookId);
+
+        validateStock(item.getBook(), request.quantity());
 
         item.setQuantity(request.quantity());
 
@@ -95,6 +98,8 @@ public class CartService {
 
     public void removeItem(String email, Long bookId) {
 
+        lockUser(email);
+
         CartItem item = findCartItem(email, bookId);
 
         cartItemRepository.delete(item);
@@ -102,7 +107,25 @@ public class CartService {
 
     public void clearCart(String email) {
 
+        lockUser(email);
+
         cartItemRepository.deleteAllByUser_Email(email);
+    }
+
+    private User lockUser(String email) {
+
+        return userRepository.findUserByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "User not found"));
+    }
+
+    private void validateStock(Book book, int quantity) {
+
+        if (!book.hasEnoughStock(quantity)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Insufficient stock for " + book.getTitle());
+        }
     }
 
     private CartItem findCartItem(

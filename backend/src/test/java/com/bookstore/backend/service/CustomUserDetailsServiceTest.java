@@ -35,7 +35,7 @@ class CustomUserDetailsServiceTest {
         when(user.getPassword())
                 .thenReturn("encoded-password");
 
-        when(userRepository.findByEmail("test@example.com"))
+        when(userRepository.findUserByEmail("test@example.com"))
                 .thenReturn(Optional.of(user));
 
         UserDetails userDetails =
@@ -52,7 +52,7 @@ class CustomUserDetailsServiceTest {
     @Test
     void shouldThrowExceptionWhenUserDoesNotExist() {
 
-        when(userRepository.findByEmail("unknown@example.com"))
+        when(userRepository.findUserByEmail("unknown@example.com"))
                 .thenReturn(Optional.empty());
 
         assertThrows(

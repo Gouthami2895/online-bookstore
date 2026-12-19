@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -46,12 +47,13 @@ class CartServiceTest {
     void setUp() {
         user = mock(User.class);
         book = mock(Book.class);
+        book.setStockQuantity(50);
     }
 
     @Test
     void shouldAddBookToCart() {
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(1L))
@@ -60,6 +62,9 @@ class CartServiceTest {
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.empty());
+
+        when(book.hasEnoughStock(anyInt()))
+                .thenReturn(true);
 
         cartService.addItem(
                 EMAIL, new AddToCartRequest(1L, 2));
@@ -75,7 +80,7 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(1L))
@@ -84,6 +89,9 @@ class CartServiceTest {
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
+
+        when(book.hasEnoughStock(5))
+                .thenReturn(true);
 
         cartService.addItem(
                 EMAIL, new AddToCartRequest(1L, 3));
@@ -102,7 +110,7 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
-        when(cartItemRepository.findAllByUser_Email(EMAIL))
+        when(cartItemRepository.findAllByUserEmail(EMAIL))
                 .thenReturn(List.of(item));
 
         CartResponse response = cartService.getCart(EMAIL);
@@ -118,9 +126,13 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
+        when(book.hasEnoughStock(anyInt()))
+                .thenReturn(true);
 
         cartService.updateItem(
                 EMAIL, 1L, new UpdateCartRequest(4));
@@ -134,6 +146,9 @@ class CartServiceTest {
 
         CartItem item = new CartItem(user, book, 2);
 
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
+
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
@@ -146,6 +161,9 @@ class CartServiceTest {
     @Test
     void shouldClearCart() {
 
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
+
         cartService.clearCart(EMAIL);
 
         verify(cartItemRepository)
@@ -155,7 +173,7 @@ class CartServiceTest {
     @Test
     void shouldRejectNonExistingBook() {
 
-        when(userRepository.findByEmail(EMAIL))
+        when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
         when(bookRepository.findById(99L))
@@ -171,6 +189,8 @@ class CartServiceTest {
     @Test
     void shouldRejectUpdateForMissingCartItem() {
 
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 99L))
                 .thenReturn(Optional.empty());
@@ -183,7 +203,7 @@ class CartServiceTest {
     @Test
     void shouldReturnEmptyCart() {
 
-        when(cartItemRepository.findAllByUser_Email(EMAIL))
+        when(cartItemRepository.findAllByUserEmail(EMAIL))
                 .thenReturn(List.of());
 
         CartResponse response = cartService.getCart(EMAIL);
@@ -191,5 +211,58 @@ class CartServiceTest {
         assertTrue(response.items().isEmpty());
         assertEquals(0, response.totalQuantity());
         assertEquals(BigDecimal.ZERO, response.totalPrice());
+    }
+
+    @Test
+    void shouldRejectAddingMoreThanAvailableStock() {
+
+        book.setStockQuantity(2);
+
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
+
+        when(bookRepository.findById(1L))
+                .thenReturn(Optional.of(book));
+
+        when(cartItemRepository
+                .findByUser_EmailAndBook_Id(EMAIL, 1L))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> cartService.addItem(
+                        EMAIL, new AddToCartRequest(1L, 3)));
+
+        assertEquals(HttpStatus.CONFLICT,
+                exception.getStatusCode());
+
+        verify(cartItemRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectUpdatingBeyondAvailableStock() {
+
+        book.setStockQuantity(2);
+
+        CartItem item = new CartItem(user, book, 1);
+
+        when(userRepository.findUserByEmail(EMAIL))
+                .thenReturn(Optional.of(user));
+
+        when(cartItemRepository
+                .findByUser_EmailAndBook_Id(EMAIL, 1L))
+                .thenReturn(Optional.of(item));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> cartService.updateItem(
+                        EMAIL, 1L, new UpdateCartRequest(3)));
+
+        assertEquals(HttpStatus.CONFLICT,
+                exception.getStatusCode());
+
+        assertEquals(1, item.getQuantity());
+
+        verify(cartItemRepository, never()).save(any());
     }
 }

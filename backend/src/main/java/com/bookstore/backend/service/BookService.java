@@ -28,7 +28,8 @@ public class BookService {
                 book.getId(),
                 book.getTitle(),
                 book.getAuthor(),
-                book.getPrice()
+                book.getPrice(),
+                book.getStockQuantity()
         );
     }
 }

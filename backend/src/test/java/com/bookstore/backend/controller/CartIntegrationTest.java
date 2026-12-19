@@ -46,6 +46,8 @@ class CartIntegrationTest {
                 new BigDecimal("500.00")
         );
 
+        book.setStockQuantity(20);
+
         bookId = bookRepository.saveAndFlush(book).getId();
 
         session = registerAndLogin("cart@example.com");
