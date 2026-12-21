@@ -1,53 +1,33 @@
-# Online Bookstore
-
-A web application for browsing books, registering and signing in, managing a shopping cart, placing orders, viewing order history and cancelling orders.
+# Online Bookstore - Frontend
 
 ## Prerequisites
 
-- Java 17 or later
 - Node.js 20.19+ (20.x) or 22.12+ and npm
-- Internet access for downloading dependencies on the first run
+- Running backend at http://localhost:8080 (see [backend README](../backend/README.md))
 
-The backend uses Spring Boot and an embedded H2 database. The frontend uses React and Vite. No external database or Maven installation is required when using the included Maven wrapper.
+## Install and start
 
-## Run locally
-
-Extract the ZIP and open the `online-bookstore` folder.
-
-### 1. Start the backend
-
-Open a terminal in `backend/`.
-
-Windows (PowerShell):
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-macOS/Linux:
-
-```bash
-sh mvnw spring-boot:run
-```
-
-The backend runs at http://localhost:8080.
-
-### 2. Start the frontend
-
-Open a second terminal in `frontend/`.
+Open a terminal in this `frontend/` directory.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-### 3. Open the application
+Open http://localhost:5173 in your browser.
 
-Visit http://localhost:5173. Browse the preloaded books, register an account, sign in, add books to the cart and place an order.
+If the backend uses a different address, copy `.env.example` to `.env`, update `BACKEND_URL`, and restart Vite. No environment file is needed for the default setup.
 
-The H2 database is in memory. Users, orders and inventory changes reset when the backend restarts.
+## Run tests
 
-## Additional instructions
+```bash
+npm test
+```
 
-- [Backend setup and tests](backend/README.md)
-- [Frontend setup and tests](frontend/README.md)
+## Build the frontend
+
+```bash
+npm run build
+```
+
+The generated files are placed in `dist/`. To preview the build locally, keep the backend running and execute `npm run preview`, then open http://localhost:4173.
