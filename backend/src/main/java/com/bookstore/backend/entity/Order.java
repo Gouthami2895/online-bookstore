@@ -8,7 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "orders")
+@Table(name = "orders", indexes = {
+        @Index(name = "idx_orders_user_created", columnList = "user_id, created_at")
+})
 public class Order {
 
     @Id
@@ -56,8 +58,7 @@ public class Order {
     }
 
     public boolean canCancel() {
-        return status == OrderStatus.PLACED
-                || status == OrderStatus.CONFIRMED;
+        return status == OrderStatus.PLACED;
     }
 
     public void cancel() {

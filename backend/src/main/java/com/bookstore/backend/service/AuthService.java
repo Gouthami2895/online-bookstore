@@ -10,9 +10,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import com.bookstore.backend.exception.DuplicateEmailException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -25,9 +30,11 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    @Transactional
     public void register(RegisterRequest request) {
 
         if (userRepository.existsByEmail(request.email())) {
+            log.warn("auth.registration.rejected reason=duplicate_email");
             throw new DuplicateEmailException(
                     "Email already registered");
         }
@@ -43,13 +50,14 @@ public class AuthService {
         );
 
         try {
-            userRepository.save(user);
+            User savedUser = userRepository.saveAndFlush(user);
+            BusinessEvents.afterCommit(() -> log.info(
+                    "auth.registration.succeeded userId={}", savedUser.getId()));
         } catch (DataIntegrityViolationException ex) {
-            // The database unique constraint also protects simultaneous registrations.
-            if (userRepository.existsByEmail(request.email())) {
-                throw new DuplicateEmailException("Email already registered");
-            }
-            throw ex;
+            // The database unique constraint handles simultaneous registrations.
+            // Do not query again: a failed flush can leave the persistence context unusable.
+            log.warn("auth.registration.rejected reason=duplicate_email");
+            throw new DuplicateEmailException("Email already registered", ex);
         }
     }
 }

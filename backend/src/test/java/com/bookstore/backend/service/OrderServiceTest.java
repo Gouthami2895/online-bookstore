@@ -19,6 +19,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.any;
 import org.springframework.http.HttpStatus;
+import jakarta.persistence.EntityManager;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -34,6 +39,12 @@ class OrderServiceTest {
 
     @Mock
     private BookRepository bookRepository;
+
+    @Mock
+    private CheckoutRequestRepository checkoutRequestRepository;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private OrderService orderService;
@@ -68,8 +79,15 @@ class OrderServiceTest {
 
         when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
+        when(bookRepository.deductStockIfAvailable(1L, 2))
+                .thenReturn(1);
+        doAnswer(invocation -> {
+            book.setStockQuantity(18);
+            return null;
+        }).when(entityManager).refresh(book);
 
-        OrderResponse response = orderService.placeOrder(email);
+        OrderResponse response = orderService.placeOrder(
+                email, "key-1", CartVersion.from(List.of(cartItem)));
 
         assertEquals(OrderStatus.PLACED, response.status());
         assertEquals(new BigDecimal("1000.00"),
@@ -93,7 +111,7 @@ class OrderServiceTest {
                 .thenReturn(List.of());
 
         assertThrows(ResponseStatusException.class,
-                () -> orderService.placeOrder(email));
+                () -> orderService.placeOrder(email, "key-empty", CartVersion.from(List.of())));
 
         verify(orderRepository, never()).save(any());
     }
@@ -104,15 +122,28 @@ class OrderServiceTest {
         Order order = new Order(user);
         order.addItem(book, 2);
 
-        when(orderRepository.findAllByUserEmailOrderByCreatedAtDesc(email))
-                .thenReturn(List.of(order));
+        when(orderRepository.findAllByUserEmail(eq(email), any()))
+                .thenReturn(new PageImpl<>(List.of(order)));
 
-        List<OrderResponse> response =
-                orderService.getOrders(email);
+        var response = orderService.getOrders(email, PageRequest.of(0, 20));
 
-        assertEquals(1, response.size());
+        assertEquals(1, response.getContent().size());
         assertEquals(new BigDecimal("1000.00"),
-                response.get(0).totalAmount());
+                response.getContent().get(0).totalAmount());
+    }
+
+    @Test
+    void orderHistoryCapsPageSizeAndAddsStableTieBreaker() {
+        when(orderRepository.findAllByUserEmail(eq(email), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        orderService.getOrders(email, PageRequest.of(0, 500));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(orderRepository).findAllByUserEmail(eq(email), captor.capture());
+        assertEquals(100, captor.getValue().getPageSize());
+        assertTrue(captor.getValue().getSort().stream()
+                .anyMatch(order -> order.getProperty().equals("id")));
     }
 
     @Test
@@ -151,7 +182,6 @@ class OrderServiceTest {
 
         when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
-
         OrderResponse response =
                 orderService.cancelOrder(email, 1L);
 
@@ -190,10 +220,13 @@ class OrderServiceTest {
 
         when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
+        when(bookRepository.deductStockIfAvailable(1L, 2))
+                .thenReturn(0);
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> orderService.placeOrder(email));
+                () -> orderService.placeOrder(
+                        email, "key-insufficient", CartVersion.from(List.of(cartItem))));
 
         assertEquals(HttpStatus.CONFLICT,
                 exception.getStatusCode());
@@ -202,6 +235,24 @@ class OrderServiceTest {
 
         verify(orderRepository, never()).save(any());
 
+        verify(cartItemRepository, never()).deleteAll(anyList());
+    }
+
+    @Test
+    void rejectsPriceChangedBetweenCartReadAndLockedInventoryRead() {
+        CartItem cartItem = new CartItem(user, book, 2);
+        Book lockedBook = new Book(1L, "Java", "Author", new BigDecimal("600.00"));
+        lockedBook.setStockQuantity(20);
+        when(userRepository.findUserByEmail(email)).thenReturn(Optional.of(user));
+        when(cartItemRepository.findAllByUserEmail(email)).thenReturn(List.of(cartItem));
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(lockedBook));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> orderService.placeOrder(email, "price-key", CartVersion.from(List.of(cartItem))));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(bookRepository, never()).deductStockIfAvailable(anyLong(), anyInt());
+        verify(orderRepository, never()).save(any());
         verify(cartItemRepository, never()).deleteAll(anyList());
     }
 }

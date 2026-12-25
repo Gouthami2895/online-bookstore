@@ -6,6 +6,7 @@ public record CartItemResponse(
         Long bookId,
         String title,
         BigDecimal price,
+        int stockQuantity,
         int quantity,
         BigDecimal subtotal
 ) {

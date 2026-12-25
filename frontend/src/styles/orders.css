@@ -1,0 +1,46 @@
+.order-list {
+  display: grid;
+  gap: 12px;
+}
+
+.pagination {
+  justify-content: center;
+  margin: 24px 0;
+}
+
+.order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 20px;
+}
+
+.order-row p {
+  margin-top: 5px;
+}
+
+.status {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #275d4d;
+  background: #e7f0e9;
+  padding: 6px 10px;
+  border-radius: 20px;
+  width: fit-content;
+}
+
+.status.cancelled {
+  color: #a74738;
+  background: #fceae4;
+}
+
+.order-item {
+  grid-template-columns: 1fr auto;
+}
+
+@media (max-width: 760px) {
+  .order-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+}

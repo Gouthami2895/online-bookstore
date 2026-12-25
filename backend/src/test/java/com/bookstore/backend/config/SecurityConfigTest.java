@@ -6,6 +6,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.core.env.Environment;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
@@ -19,6 +20,15 @@ class SecurityConfigTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private Environment environment;
+
+    @Test
+    void h2ConsoleIsExplicitlyDisabled() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "false", environment.getProperty("spring.h2.console.enabled"));
+    }
 
     @Test
     void shouldAllowUnauthenticatedAccessToBookCatalog()

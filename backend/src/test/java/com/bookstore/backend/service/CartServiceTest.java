@@ -56,7 +56,7 @@ class CartServiceTest {
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
-        when(bookRepository.findById(1L))
+        when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
 
         when(cartItemRepository
@@ -81,7 +81,7 @@ class CartServiceTest {
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
-        when(bookRepository.findById(1L))
+        when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
 
         when(cartItemRepository
@@ -109,8 +109,10 @@ class CartServiceTest {
 
         assertEquals(1, response.items().size());
         assertEquals(2, response.totalQuantity());
+        assertEquals(50, response.items().get(0).stockQuantity());
         assertEquals(new BigDecimal("1000.00"),
                 response.totalPrice());
+        assertEquals(64, response.cartVersion().length());
     }
 
     @Test
@@ -120,6 +122,8 @@ class CartServiceTest {
 
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
+        when(bookRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
@@ -138,7 +142,6 @@ class CartServiceTest {
 
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
-
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
                 .thenReturn(Optional.of(item));
@@ -166,7 +169,7 @@ class CartServiceTest {
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
-        when(bookRepository.findById(99L))
+        when(bookRepository.findByIdForUpdate(99L))
                 .thenReturn(Optional.empty());
 
         assertThrows(ResponseStatusException.class,
@@ -211,7 +214,7 @@ class CartServiceTest {
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
 
-        when(bookRepository.findById(1L))
+        when(bookRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
 
         when(cartItemRepository
@@ -238,6 +241,8 @@ class CartServiceTest {
 
         when(userRepository.findUserByEmail(EMAIL))
                 .thenReturn(Optional.of(user));
+        when(bookRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
 
         when(cartItemRepository
                 .findByUser_EmailAndBook_Id(EMAIL, 1L))
@@ -254,5 +259,20 @@ class CartServiceTest {
         assertEquals(1, item.getQuantity());
 
         verify(cartItemRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldAllowReducingQuantityBelowAvailableStock() {
+        book.setStockQuantity(3);
+        CartItem item = new CartItem(user, book, 5);
+        when(userRepository.findUserByEmail(EMAIL)).thenReturn(Optional.of(user));
+        when(cartItemRepository.findByUser_EmailAndBook_Id(EMAIL, 1L))
+                .thenReturn(Optional.of(item));
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(book));
+
+        cartService.updateItem(EMAIL, 1L, new UpdateCartRequest(3));
+
+        assertEquals(3, item.getQuantity());
+        verify(cartItemRepository).save(item);
     }
 }
