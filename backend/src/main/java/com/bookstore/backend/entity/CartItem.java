@@ -10,6 +10,9 @@ import jakarta.persistence.*;
 )
 public class CartItem {
 
+    public static final int MIN_QUANTITY = 1;
+    public static final int MAX_QUANTITY = 99;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -31,7 +34,7 @@ public class CartItem {
     public CartItem(User user, Book book, int quantity) {
         this.user = user;
         this.book = book;
-        this.quantity = quantity;
+        setQuantity(quantity);
     }
 
     public Long getId() {
@@ -51,6 +54,9 @@ public class CartItem {
     }
 
     public void setQuantity(int quantity) {
+        if (quantity < MIN_QUANTITY || quantity > MAX_QUANTITY) {
+            throw new IllegalArgumentException("Quantity must be between 1 and 99");
+        }
         this.quantity = quantity;
     }
 }

@@ -7,16 +7,39 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "jest --runInBand",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"src/**/*.{js,jsx,css}\" \"tests/**/*.{js,jsx}\" \"vite.config.js\" \"eslint.config.js\" \"jest.config.cjs\" \"babel.config.cjs\" \"package.json\" \".prettierrc.json\"",
+    "format:check": "prettier --check \"src/**/*.{js,jsx,css}\" \"tests/**/*.{js,jsx}\" \"vite.config.js\" \"eslint.config.js\" \"jest.config.cjs\" \"babel.config.cjs\" \"package.json\" \".prettierrc.json\""
   },
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "dependencies": {
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.9.0"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.21",
+    "@babel/preset-env": "^7.29.20",
+    "@babel/preset-react": "^7.29.17",
+    "@eslint/js": "^9.39.5",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@vitejs/plugin-react": "^5.1.0",
+    "babel-jest": "30.4.1",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.1",
+    "jest": "30.4.1",
+    "jest-environment-jsdom": "30.4.1",
+    "prettier": "^3.10.3",
     "vite": "^7.2.0"
   }
 }

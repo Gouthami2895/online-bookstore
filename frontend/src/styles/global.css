@@ -1,0 +1,142 @@
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: #252923;
+  background: #f8f7f2;
+  font-synthesis: none;
+  --green: #275d4d;
+  --line: #dedfd5;
+  --muted: #62695e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: var(--green);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--green);
+  background: var(--green);
+  color: white;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  text-decoration: none;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(0.93);
+  text-decoration: none;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 3px solid #c79242;
+  outline-offset: 3px;
+}
+
+.secondary {
+  background: white;
+  color: var(--green);
+  border-color: #c8d5cc;
+}
+
+.text-button {
+  background: transparent;
+  border: 0;
+  padding: 7px 0;
+  color: #a74738;
+  font-size: 0.9rem;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+}
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font:
+    500 clamp(2rem, 5vw, 3rem) / 1.15 Georgia,
+    serif;
+  letter-spacing: -0.6px;
+}
+
+h2 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+p {
+  line-height: 1.5;
+}
+
+input {
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid #cfd4c9;
+  background: white;
+  padding: 12px;
+  border-radius: 7px;
+  color: inherit;
+}

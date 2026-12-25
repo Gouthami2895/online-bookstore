@@ -45,10 +45,12 @@ class AuthServiceTest {
 
         when(passwordEncoder.encode(request.password()))
                 .thenReturn("encoded-password");
+        when(userRepository.saveAndFlush(any(User.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         authService.register(request);
 
-        verify(userRepository).save(argThat(user ->
+        verify(userRepository).saveAndFlush(argThat(user ->
                 "encoded-password".equals(user.getPassword())
                         && request.email().equals(user.getEmail())
                         && request.name().equals(user.getName())
@@ -76,10 +78,11 @@ class AuthServiceTest {
     @Test
     void shouldRejectRegistrationWhenDatabaseDetectsConcurrentDuplicate() {
         RegisterRequest request = new RegisterRequest("Test User", "test@example.com", "Password@123");
-        when(userRepository.existsByEmail(request.email())).thenReturn(false, true);
+        when(userRepository.existsByEmail(request.email())).thenReturn(false);
         when(passwordEncoder.encode(request.password())).thenReturn("encoded-password");
-        when(userRepository.save(any(User.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
         assertThrows(DuplicateEmailException.class, () -> authService.register(request));
+        verify(userRepository, times(1)).existsByEmail(request.email());
     }
 
     @Test
@@ -93,6 +96,6 @@ class AuthServiceTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         verifyNoInteractions(passwordEncoder);
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 }

@@ -11,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,6 +20,8 @@ import java.util.List;
 @Service
 @Transactional
 public class CartService {
+
+    private static final Logger log = LoggerFactory.getLogger(CartService.class);
 
     private final CartItemRepository cartItemRepository;
     private final BookRepository bookRepository;
@@ -37,32 +41,35 @@ public class CartService {
 
         User user = lockUser(email);
 
-        Book book = bookRepository.findById(request.bookId())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Book not found"));
-
-        CartItem item = cartItemRepository
+        var existing = cartItemRepository
                 .findByUser_EmailAndBook_Id(
-                        email, request.bookId())
-                .orElseGet(() -> new CartItem(user, book, 0));
+                        email, request.bookId());
 
-        int newQuantity = item.getQuantity()
+        int newQuantity = existing.map(CartItem::getQuantity).orElse(0)
                 + request.quantity();
 
         validateQuantity(newQuantity);
-        validateStock(book, newQuantity);
+        Book book = bookRepository.findByIdForUpdate(request.bookId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Book not found"));
+        // Cart stock checks are advisory; cart contents do not reserve inventory.
+        validateStock(book, newQuantity, user.getId());
 
-        item.setQuantity(newQuantity);
-
+        CartItem item = existing.orElseGet(() -> new CartItem(user, book, newQuantity));
+        if (existing.isPresent()) {
+            item.setQuantity(newQuantity);
+        }
         cartItemRepository.save(item);
+        BusinessEvents.afterCommit(() -> log.info(
+                "cart.item.added userId={} bookId={} quantity={}",
+                user.getId(), book.getId(), newQuantity));
     }
 
     @Transactional(readOnly = true)
     public CartResponse getCart(String email) {
 
-        List<CartItemResponse> items =
-                cartItemRepository.findAllByUserEmail(email)
-                        .stream()
+        List<CartItem> cartItems = cartItemRepository.findAllByUserEmail(email);
+        List<CartItemResponse> items = cartItems.stream()
                         .map(this::toResponse)
                         .toList();
 
@@ -74,8 +81,8 @@ public class CartService {
                 .map(CartItemResponse::subtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        return new CartResponse(
-                items, totalQuantity, totalPrice);
+        return new CartResponse(items, totalQuantity, totalPrice,
+                CartVersion.from(cartItems));
     }
 
     public void updateItem(
@@ -85,31 +92,43 @@ public class CartService {
 
         validateQuantity(request.quantity());
 
-        lockUser(email);
+        User user = lockUser(email);
 
         CartItem item = findCartItem(email, bookId);
 
-        validateStock(item.getBook(), request.quantity());
+        Book book = bookRepository.findByIdForUpdate(bookId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Book not found"));
+        if (request.quantity() > item.getQuantity()) {
+            validateStock(book, request.quantity(), user.getId());
+        }
 
         item.setQuantity(request.quantity());
 
         cartItemRepository.save(item);
+        BusinessEvents.afterCommit(() -> log.info(
+                "cart.item.updated userId={} bookId={} quantity={}",
+                user.getId(), bookId, request.quantity()));
     }
 
     public void removeItem(String email, Long bookId) {
 
-        lockUser(email);
+        User user = lockUser(email);
 
         CartItem item = findCartItem(email, bookId);
 
         cartItemRepository.delete(item);
+        BusinessEvents.afterCommit(() -> log.info(
+                "cart.item.removed userId={} bookId={}", user.getId(), bookId));
     }
 
     public void clearCart(String email) {
 
-        lockUser(email);
+        User user = lockUser(email);
 
         cartItemRepository.deleteAllByUser_Email(email);
+        BusinessEvents.afterCommit(() -> log.info(
+                "cart.cleared userId={}", user.getId()));
     }
 
     private User lockUser(String email) {
@@ -119,9 +138,11 @@ public class CartService {
                         HttpStatus.NOT_FOUND, "User not found"));
     }
 
-    private void validateStock(Book book, int quantity) {
+    private void validateStock(Book book, int quantity, Long userId) {
 
         if (!book.hasEnoughStock(quantity)) {
+            log.warn("cart.stock_check.failed userId={} bookId={} quantity={}",
+                    userId, book.getId(), quantity);
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Insufficient stock for " + book.getTitle());
@@ -158,6 +179,7 @@ public class CartService {
                 book.getId(),
                 book.getTitle(),
                 book.getPrice(),
+                book.getStockQuantity(),
                 item.getQuantity(),
                 subtotal
         );

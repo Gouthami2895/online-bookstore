@@ -1,0 +1,21 @@
+.form-card {
+  max-width: 450px;
+  margin: 20px auto;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 30px;
+  border-radius: 14px;
+}
+
+.form-card > p {
+  margin: 12px 0 20px;
+}
+
+.form-card > p:last-child {
+  margin-bottom: 0;
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+}

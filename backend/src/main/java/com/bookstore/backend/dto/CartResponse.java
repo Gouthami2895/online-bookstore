@@ -6,6 +6,7 @@ import java.util.List;
 public record CartResponse(
         List<CartItemResponse> items,
         int totalQuantity,
-        BigDecimal totalPrice
+        BigDecimal totalPrice,
+        String cartVersion
 ) {
 }

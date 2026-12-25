@@ -9,12 +9,15 @@ import jakarta.persistence.LockModeType;
 
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface OrderRepository
         extends JpaRepository<Order, Long> {
 
-    List<Order> findAllByUserEmailOrderByCreatedAtDesc(
-            String email);
+    Page<Order> findAllByUserEmail(String email, Pageable pageable);
+
+    List<Order> findAllByUserEmailOrderByCreatedAtDesc(String email);
 
     Optional<Order> findByIdAndUserEmail(
             Long id, String email);

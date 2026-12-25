@@ -8,6 +8,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -60,5 +62,25 @@ class BookRepositoryTest {
 
         // Assert
         assertTrue(books.isEmpty());
+    }
+
+    @Test
+    void searchMatchesTitleOrAuthorCaseInsensitivelyBeforePagination() {
+        saveBook("A Unrelated", "Writer One");
+        saveBook("B Match title", "Writer Two");
+        saveBook("C Other", "mAtCh author");
+
+        var page = bookRepository.searchByTitleOrAuthor("match",
+                PageRequest.of(1, 1, Sort.by("title").ascending()));
+
+        assertEquals(2, page.getTotalElements());
+        assertEquals(2, page.getTotalPages());
+        assertEquals("C Other", page.getContent().get(0).getTitle());
+    }
+
+    private void saveBook(String title, String author) {
+        Book book = new Book(null, title, author, new BigDecimal("10.00"));
+        book.setStockQuantity(2);
+        bookRepository.save(book);
     }
 }

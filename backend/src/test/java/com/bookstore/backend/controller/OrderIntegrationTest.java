@@ -24,6 +24,7 @@ import com.jayway.jsonpath.JsonPath;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -84,13 +85,8 @@ class OrderIntegrationTest {
     private Long placeOrder() throws Exception {
 
         addBookToCart();
-
-        MvcResult result = mockMvc.perform(
-                        post("/api/orders")
-                                .with(user(email))
-                                .with(csrf()))
-                .andExpect(status().isCreated())
-                .andReturn();
+        MvcResult result = checkout(UUID.randomUUID().toString(), cartVersion());
+        assertEquals(201, result.getResponse().getStatus());
 
         Number id = JsonPath.read(
                 result.getResponse().getContentAsString(),
@@ -99,12 +95,30 @@ class OrderIntegrationTest {
         return id.longValue();
     }
 
+    private String cartVersion() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/cart").with(user(email)))
+                .andExpect(status().isOk()).andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.cartVersion");
+    }
+
+    private MvcResult checkout(String key, String version) throws Exception {
+        return mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(version))
+                        .with(user(email)).with(csrf()))
+                .andReturn();
+    }
+
     @Test
     void shouldPlaceOrderAndClearCart() throws Exception {
 
         addBookToCart();
 
         mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isCreated())
@@ -120,6 +134,9 @@ class OrderIntegrationTest {
     void shouldRejectEmptyCart() throws Exception {
 
         mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isBadRequest())
@@ -131,6 +148,18 @@ class OrderIntegrationTest {
     }
 
     @Test
+    void shouldRejectMissingCartVersionInCheckoutBody() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"\"}")
+                        .with(user(email)).with(csrf()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.validationErrors.cartVersion").exists());
+    }
+
+    @Test
     void shouldReturnOrderHistory() throws Exception {
 
         placeOrder();
@@ -138,8 +167,67 @@ class OrderIntegrationTest {
         mockMvc.perform(get("/api/orders")
                         .with(user(email)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].status").value("PLACED"));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].status").value("PLACED"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void orderHistoryPaginationIncludesMetadataAndOnlyCurrentUsersOrders() throws Exception {
+        placeOrder();
+        String anotherEmail = UUID.randomUUID() + "@test.com";
+        userRepository.save(new User("Another User", anotherEmail, "password"));
+
+        mockMvc.perform(get("/api/orders?page=0&size=1").with(user(email)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.number").value(0))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(get("/api/orders").with(user(anotherEmail)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void checkoutRejectsChangedPriceUntilCartIsRefreshed() throws Exception {
+        addBookToCart();
+        String displayedVersion = cartVersion();
+        entityManager.createNativeQuery("UPDATE books SET price = 600.00 WHERE id = :id")
+                .setParameter("id", testBook.getId()).executeUpdate();
+        entityManager.clear();
+        String currentVersion = cartVersion();
+        assertNotEquals(displayedVersion, currentVersion);
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(displayedVersion))
+                        .with(user(email)).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(
+                        "Cart prices or quantities changed. Refresh the cart and confirm checkout again."));
+        assertEquals(20, bookRepository.findById(testBook.getId()).orElseThrow().getStockQuantity());
+        assertEquals(1, cartItemRepository.findAllByUserEmail(email).size());
+    }
+
+    @Test
+    void checkoutUsesCurrentServerPriceAfterCartRefresh() throws Exception {
+        addBookToCart();
+        entityManager.createNativeQuery("UPDATE books SET price = 600.00 WHERE id = :id")
+                .setParameter("id", testBook.getId()).executeUpdate();
+        entityManager.clear();
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
+                        .with(user(email)).with(csrf()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.totalAmount").value(1200))
+                .andExpect(jsonPath("$.items[0].unitPrice").value(600));
     }
 
     @Test
@@ -269,6 +357,9 @@ class OrderIntegrationTest {
         bookRepository.saveAndFlush(testBook);
 
         mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isConflict())

@@ -1,0 +1,84 @@
+.site-header {
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+
+.header-inner {
+  max-width: 1140px;
+  margin: auto;
+  padding: 18px 24px;
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.brand {
+  font:
+    bold 1.8rem Georgia,
+    serif;
+  letter-spacing: -1px;
+  color: #202c26;
+}
+
+.brand span {
+  color: #ac7442;
+}
+
+nav {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+nav a {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+nav a.active {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 7px;
+}
+
+.account {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.account span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.container {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 42px 24px 64px;
+  flex: 1;
+}
+
+@media (max-width: 760px) {
+  .header-inner {
+    gap: 15px;
+  }
+
+  .account {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .container {
+    padding-top: 26px;
+  }
+}

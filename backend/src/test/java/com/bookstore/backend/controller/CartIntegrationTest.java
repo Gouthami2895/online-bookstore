@@ -112,6 +112,7 @@ class CartIntegrationTest {
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].bookId").value(bookId))
                 .andExpect(jsonPath("$.items[0].quantity").value(2))
+                .andExpect(jsonPath("$.items[0].stockQuantity").value(20))
                 .andExpect(jsonPath("$.totalQuantity").value(2));
     }
 
@@ -246,5 +247,27 @@ class CartIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalQuantity").value(3))
                 .andExpect(jsonPath("$.totalPrice").value(1500));
+    }
+
+    @Test
+    void shouldAllowQuantityReductionWhenAvailableStockFalls() throws Exception {
+        addBook(5);
+        Book book = bookRepository.findById(bookId).orElseThrow();
+        book.setStockQuantity(3);
+        bookRepository.saveAndFlush(book);
+
+        mockMvc.perform(put("/api/cart/items/{bookId}", bookId).session(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":3}"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(put("/api/cart/items/{bookId}", bookId).session(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":4}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/cart").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].quantity").value(3))
+                .andExpect(jsonPath("$.items[0].stockQuantity").value(3));
     }
 }

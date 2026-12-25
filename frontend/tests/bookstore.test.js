@@ -1,94 +1,230 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { api, ApiError } from '../src/api/bookstore.js';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { authApi } from '../src/api/authApi.js';
+import { ApiError, setUnauthorizedHandler } from '../src/api/apiClient.js';
+import { bookApi } from '../src/api/bookApi.js';
+import { cartApi } from '../src/api/cartApi.js';
+import { orderApi } from '../src/api/orderApi.js';
 
-const json = (value, status = 200) => new Response(JSON.stringify(value), {
-  status, headers: { 'Content-Type': 'application/json' },
-});
-const empty = status => new Response(null, { status });
+function response(body, status = 200, contentType = 'application/json') {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: jest.fn().mockResolvedValue(body),
+    headers: { get: (name) => (name.toLowerCase() === 'content-type' ? contentType : null) },
+  };
+}
 
-function mockFetch(t, handler) {
+const json = (value, status = 200) => response(JSON.stringify(value), status);
+const empty = (status) => response('', status);
+
+function mockFetch(handler) {
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+  globalThis.fetch.mockImplementation(async (url, options) => {
     calls.push({ url, ...options });
     return handler(url, options);
   });
   return calls;
 }
 
-test('public books and current user GET requests use cookies but no CSRF token', async t => {
-  const calls = mockFetch(t, url => json(url.endsWith('/me') ? { email: 'a@b.com' } : [{ id: 1 }]));
-  assert.deepEqual(await api.books(), [{ id: 1 }]);
-  assert.deepEqual(await api.me(), { email: 'a@b.com' });
-  assert.deepEqual(calls.map(c => c.url), ['/api/books', '/api/auth/me']);
-  assert.ok(calls.every(c => c.credentials === 'include' && c.method === 'GET' && !c.headers['X-CSRF-TOKEN']));
+beforeEach(() => {
+  globalThis.fetch = jest.fn();
+  setUnauthorizedHandler(() => {});
 });
 
-test('register is JSON, login is form encoded; each mutation fetches a fresh CSRF token', async t => {
-  let tokens = 0;
-  const calls = mockFetch(t, url => url.endsWith('/csrf')
-    ? json({ token: 'token-' + ++tokens, headerName: 'X-CSRF-TOKEN' })
-    : empty(url.endsWith('/register') ? 201 : 200));
-  const user = { name: 'Test User', email: 'a@b.com', password: 'Password@123' };
-  assert.equal(await api.register(user), undefined);
-  assert.equal(await api.login(user.email, user.password), undefined);
-  assert.equal(calls[1].url, '/api/auth/register');
-  assert.deepEqual(JSON.parse(calls[1].body), user);
-  assert.equal(calls[1].headers['Content-Type'], 'application/json');
-  assert.equal(calls[3].url, '/api/auth/login');
-  assert.equal(calls[3].headers['Content-Type'], 'application/x-www-form-urlencoded');
-  assert.equal(calls[3].body.get('email'), user.email);
-  assert.equal(calls[3].body.get('password'), user.password);
-  assert.equal(calls[1].headers['X-CSRF-TOKEN'], 'token-1');
-  assert.equal(calls[3].headers['X-CSRF-TOKEN'], 'token-2');
-  assert.ok(calls.every(c => c.credentials === 'include'));
+afterEach(() => {
+  setUnauthorizedHandler(() => {});
 });
 
-test('cart, order and logout requests use the correct endpoints, verbs and bodies', async t => {
-  const calls = mockFetch(t, (url, options) => {
-    if (url.endsWith('/csrf')) return json({ token: 't', headerName: 'X-CSRF-TOKEN' });
-    if (options.method === 'GET') return json({});
-    if (url.endsWith('/orders') || url.endsWith('/cancel')) return json({ id: 7 }, options.method === 'POST' ? 201 : 200);
-    return empty(204);
+describe('API client contracts', () => {
+  it('returns successful paginated responses and sends cookies without CSRF on GET', async () => {
+    const page = {
+      content: [{ id: 1 }],
+      number: 1,
+      size: 8,
+      totalElements: 9,
+      totalPages: 2,
+      first: false,
+      last: true,
+      empty: false,
+    };
+    const calls = mockFetch((url) =>
+      json(url.endsWith('/me') ? { email: 'reader@example.com' } : page),
+    );
+
+    await expect(bookApi.list(1, 8, '')).resolves.toEqual(page);
+    await expect(authApi.me()).resolves.toEqual({ email: 'reader@example.com' });
+    expect(calls.map((call) => call.url)).toEqual(['/api/books?page=1&size=8', '/api/auth/me']);
+    expect(calls.every((call) => call.credentials === 'include' && call.method === 'GET')).toBe(
+      true,
+    );
+    expect(calls.every((call) => !call.headers['X-CSRF-TOKEN'])).toBe(true);
   });
-  await api.cart(); await api.addItem(3, 2); await api.updateItem(3, 4);
-  await api.removeItem(3); await api.clearCart();
-  assert.deepEqual(await api.placeOrder(), { id: 7 });
-  await api.orders(); await api.order(7);
-  await api.cancelOrder(7); await api.logout();
-  const actual = calls.filter(c => !c.url.endsWith('/csrf'));
-  assert.deepEqual(actual.map(c => [c.method, c.url]), [
-    ['GET', '/api/cart'], ['POST', '/api/cart/items'],
-    ['PUT', '/api/cart/items/3'], ['DELETE', '/api/cart/items/3'],
-    ['DELETE', '/api/cart'], ['POST', '/api/orders'],
-    ['GET', '/api/orders'], ['GET', '/api/orders/7'],
-    ['PATCH', '/api/orders/7/cancel'], ['POST', '/api/auth/logout'],
-  ]);
-  assert.deepEqual(JSON.parse(actual[1].body), { bookId: 3, quantity: 2 });
-  assert.deepEqual(JSON.parse(actual[2].body), { quantity: 4 });
-  assert.ok(actual.slice(3).every(c => c.body === undefined));
-  assert.ok(actual.filter(c => c.method !== 'GET').every(c => c.headers['X-CSRF-TOKEN'] === 't'));
-});
 
-test('backend errors preserve status, message and validation fields', async t => {
-  mockFetch(t, url => url.endsWith('/csrf') ? json({ token: 't', headerName: 'X-CSRF-TOKEN' }) :
-    json({ message: 'Validation failed', validationErrors: { quantity: 'must be greater than 0' } }, 400));
-  await assert.rejects(api.addItem(1, 0), error => error instanceof ApiError &&
-    error.status === 400 && error.message === 'Validation failed' && !!error.validationErrors.quantity);
-});
+  it('encodes catalogue search and pagination parameters', async () => {
+    const calls = mockFetch(() => json({ content: [], totalPages: 0 }));
+    await bookApi.list(0, 8, 'C++ and Java');
+    expect(calls[0].url).toBe('/api/books?page=0&size=8&search=C%2B%2B+and+Java');
+  });
 
-test('unauthenticated current-user check returns 401', async t => {
-  mockFetch(t, () => json({ message: 'Authentication required' }, 401));
-  await assert.rejects(api.me(), error => error instanceof ApiError && error.status === 401);
-});
+  it('sends registration as JSON and login as form data with a fresh CSRF token per write', async () => {
+    let tokenNumber = 0;
+    const calls = mockFetch((url) =>
+      url.endsWith('/csrf')
+        ? json({ token: `token-${++tokenNumber}`, headerName: 'X-CSRF-TOKEN' })
+        : empty(url.endsWith('/register') ? 201 : 200),
+    );
+    const user = { name: 'Test User', email: 'reader@example.com', password: 'Password@123' };
 
-test('failed CSRF request prevents mutation; never automatically retries a write', async t => {
-  const calls = mockFetch(t, () => json({ message: 'Unavailable' }, 503));
-  await assert.rejects(api.placeOrder(), error => error.status === 503);
-  assert.equal(calls.length, 1);
-});
+    await authApi.register(user);
+    await authApi.login(user.email, user.password);
 
-test('network failure gives a useful error', async t => {
-  mockFetch(t, () => { throw new TypeError('failed to fetch'); });
-  await assert.rejects(api.books(), /Cannot reach the bookstore server/);
+    expect(calls[1].url).toBe('/api/auth/register');
+    expect(JSON.parse(calls[1].body)).toEqual(user);
+    expect(calls[1].headers['Content-Type']).toBe('application/json');
+    expect(calls[1].headers['X-CSRF-TOKEN']).toBe('token-1');
+    expect(calls[3].url).toBe('/api/auth/login');
+    expect(calls[3].headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    expect(calls[3].body.get('email')).toBe(user.email);
+    expect(calls[3].body.get('password')).toBe(user.password);
+    expect(calls[3].headers['X-CSRF-TOKEN']).toBe('token-2');
+  });
+
+  it('keeps cart and order endpoint methods, payloads, and checkout idempotency headers', async () => {
+    const cart = {
+      items: [{ bookId: 3, quantity: 2 }],
+      totalQuantity: 2,
+      totalPrice: 30,
+      cartVersion: 'cart-version',
+    };
+    const calls = mockFetch((url, options) => {
+      if (url.endsWith('/csrf')) return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
+      if (options.method === 'GET') {
+        return json(url.endsWith('/orders') ? { content: [{ id: 7 }] } : cart);
+      }
+      if (url.endsWith('/orders')) return json({ id: 7 }, 201);
+      return empty(204);
+    });
+
+    await expect(cartApi.get()).resolves.toEqual(cart);
+    await cartApi.addItem(3, 2);
+    await cartApi.updateItem(3, 4);
+    await cartApi.removeItem(3);
+    await cartApi.clear();
+    const attempt = { key: 'checkout-key', body: { cartVersion: 'cart-version' } };
+    await orderApi.place(attempt);
+    await orderApi.list(0, 8);
+    await orderApi.get(7);
+    await orderApi.cancel(7);
+    await authApi.logout();
+
+    const writes = calls.filter((call) => !call.url.endsWith('/csrf'));
+    expect(writes.map((call) => [call.method, call.url])).toEqual([
+      ['GET', '/api/cart'],
+      ['POST', '/api/cart/items'],
+      ['PUT', '/api/cart/items/3'],
+      ['DELETE', '/api/cart/items/3'],
+      ['DELETE', '/api/cart'],
+      ['POST', '/api/orders'],
+      ['GET', '/api/orders?page=0&size=8'],
+      ['GET', '/api/orders/7'],
+      ['PATCH', '/api/orders/7/cancel'],
+      ['POST', '/api/auth/logout'],
+    ]);
+    expect(JSON.parse(writes[1].body)).toEqual({ bookId: 3, quantity: 2 });
+    expect(JSON.parse(writes[2].body)).toEqual({ quantity: 4 });
+    expect(writes[5].headers['Idempotency-Key']).toBe(attempt.key);
+    expect(JSON.parse(writes[5].body)).toEqual(attempt.body);
+    expect(
+      writes
+        .filter((call) => call.method !== 'GET')
+        .every((call) => call.headers['X-CSRF-TOKEN'] === 'csrf-token'),
+    ).toBe(true);
+  });
+
+  it('preserves HTTP status, backend message, and validation errors', async () => {
+    mockFetch((url) =>
+      url.endsWith('/csrf')
+        ? json({ token: 'token', headerName: 'X-CSRF-TOKEN' })
+        : json(
+            { message: 'Validation failed', validationErrors: { quantity: 'must be positive' } },
+            400,
+          ),
+    );
+
+    const addRequest = cartApi.addItem(1, 0);
+    await expect(addRequest).rejects.toBeInstanceOf(ApiError);
+    await expect(addRequest).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      message: 'Validation failed',
+      validationErrors: { quantity: 'must be positive' },
+    });
+  });
+
+  it('reports network failures without retrying a mutation', async () => {
+    globalThis.fetch.mockRejectedValue(new TypeError('offline'));
+    await expect(bookApi.list(0, 8, '')).rejects.toThrow('Cannot reach the bookstore server');
+
+    const calls = mockFetch(() => json({ message: 'Unavailable' }, 503));
+    await expect(orderApi.place({ key: 'key', body: { cartVersion: 'v1' } })).rejects.toMatchObject(
+      { status: 503 },
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it('passes request cancellations through without converting them to network errors', async () => {
+    const controller = new AbortController();
+    const cancellation = new Error('request cancelled');
+    cancellation.name = 'AbortError';
+    globalThis.fetch.mockRejectedValue(cancellation);
+
+    await expect(bookApi.list(0, 8, '', controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('rejects malformed JSON and unexpected successful response types', async () => {
+    globalThis.fetch.mockResolvedValueOnce(response('{bad json'));
+    await expect(bookApi.list(0, 8, '')).rejects.toThrow('Unexpected server response');
+
+    globalThis.fetch.mockResolvedValueOnce(response('<html>proxy error</html>', 200, 'text/html'));
+    await expect(bookApi.list(0, 8, '')).rejects.toThrow('Unexpected server response');
+  });
+
+  it('reports authenticated 401 responses centrally but leaves invalid login credentials local', async () => {
+    const onExpired = jest.fn();
+    setUnauthorizedHandler(onExpired);
+    globalThis.fetch.mockResolvedValue(json({ message: 'Authentication required' }, 401));
+
+    await expect(cartApi.get()).rejects.toMatchObject({ status: 401 });
+    await expect(authApi.login('reader@example.com', 'wrong')).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a malformed authenticated 401 response as an HTTP error and expires the session', async () => {
+    const onExpired = jest.fn();
+    setUnauthorizedHandler(onExpired);
+    globalThis.fetch.mockResolvedValue(response('{not json', 401));
+
+    await expect(cartApi.get()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      message: 'Request failed (401).',
+    });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(onExpired.mock.calls[0][0]).toMatchObject({ status: 401 });
+  });
+
+  it('keeps the HTTP status when an error response body cannot be read', async () => {
+    globalThis.fetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      text: jest.fn().mockRejectedValue(new Error('body unavailable')),
+      headers: { get: () => 'application/json' },
+    });
+
+    await expect(cartApi.get()).rejects.toMatchObject({ status: 503 });
+  });
 });

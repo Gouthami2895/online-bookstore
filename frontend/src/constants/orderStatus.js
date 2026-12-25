@@ -1,0 +1,4 @@
+export const ORDER_STATUS = {
+  PLACED: 'PLACED',
+  CANCELLED: 'CANCELLED',
+};

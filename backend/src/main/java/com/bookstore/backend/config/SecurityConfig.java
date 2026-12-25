@@ -14,9 +14,13 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Configuration
 public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -35,10 +39,15 @@ public class SecurityConfig {
                 .formLogin(form -> form
                         .loginProcessingUrl("/api/auth/login")
                         .usernameParameter("email")
-                        .successHandler((request, response, authentication) ->
-                                response.setStatus(HttpServletResponse.SC_OK))
+                        .successHandler((request, response, authentication) -> {
+                            log.info("auth.login.succeeded");
+                            response.setStatus(HttpServletResponse.SC_OK);
+                        })
                         .failureHandler((request, response, exception) ->
-                                resolver.resolveException(request, response, null, exception))
+                        {
+                            log.warn("auth.login.failed");
+                            resolver.resolveException(request, response, null, exception);
+                        })
                         .permitAll()
                 )
                 // This is a REST API; do not save requests for later redirects.
