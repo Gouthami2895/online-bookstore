@@ -329,7 +329,7 @@ class CommerceConcurrencyIntegrationTest {
         return mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", key)
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(version))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(version))
                         .with(user(principal)).with(csrf()))
                 .andReturn();
     }

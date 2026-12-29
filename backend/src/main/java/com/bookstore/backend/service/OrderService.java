@@ -1,5 +1,8 @@
 package com.bookstore.backend.service;
 
+import com.bookstore.backend.dto.PaymentResponse;
+import com.bookstore.backend.entity.PaymentMethod;
+import com.bookstore.backend.payment.PaymentService;
 import com.bookstore.backend.dto.OrderItemResponse;
 import com.bookstore.backend.dto.OrderResponse;
 import com.bookstore.backend.entity.CartItem;
@@ -42,6 +45,7 @@ public class OrderService {
     private final UserRepository userRepository;
     private final BookRepository bookRepository;
     private final CheckoutRequestRepository checkoutRequestRepository;
+    private final PaymentService paymentService;
     private final EntityManager entityManager;
 
     public OrderService(
@@ -50,6 +54,7 @@ public class OrderService {
             UserRepository userRepository,
             BookRepository bookRepository,
             CheckoutRequestRepository checkoutRequestRepository,
+            PaymentService paymentService,
             EntityManager entityManager) {
 
         this.orderRepository = orderRepository;
@@ -57,13 +62,17 @@ public class OrderService {
         this.userRepository = userRepository;
         this.bookRepository = bookRepository;
         this.checkoutRequestRepository = checkoutRequestRepository;
+        this.paymentService = paymentService;
         this.entityManager = entityManager;
     }
 
     @Transactional
     public OrderResponse placeOrder(
-            String email, String idempotencyKey, String expectedCartVersion) {
+            String email, PaymentMethod paymentMethod, String idempotencyKey, String expectedCartVersion) {
 
+        if (paymentMethod == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment method is required");
+        }
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Idempotency-Key must contain 1 to 128 characters");
@@ -82,7 +91,8 @@ public class OrderService {
         var existingRequest = checkoutRequestRepository
                 .findByUserIdAndIdempotencyKey(user.getId(), idempotencyKey);
         if (existingRequest.isPresent()) {
-            if (!existingRequest.get().getCartFingerprint().equals(expectedCartVersion)) {
+            if (!existingRequest.get().getCartFingerprint().equals(expectedCartVersion)
+                    || existingRequest.get().getOrder().getPayment().getMethod() != paymentMethod) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Idempotency-Key was already used for a different checkout request");
             }
@@ -101,6 +111,7 @@ public class OrderService {
 
         List<ReservedItem> reservedItems = reserveInventory(cartItems, expectedCartVersion);
         Order order = buildOrder(user, reservedItems);
+        order.recordPayment(paymentService.pay(paymentMethod, order.getTotalAmount()));
         Order savedOrder = persistOrder(user, order, idempotencyKey, expectedCartVersion);
         clearCart(cartItems);
         BusinessEvents.afterCommit(() -> {
@@ -265,7 +276,8 @@ public class OrderService {
                 order.getStatus(),
                 order.getTotalAmount(),
                 order.getCreatedAt(),
-                items
+                items,
+                PaymentResponse.from(order.getPayment())
         );
     }
 }

@@ -35,7 +35,7 @@ public class OrderController {
             @Valid @RequestBody CheckoutConfirmationRequest request) {
 
         return orderService.placeOrder(
-                principal.getName(), idempotencyKey, request.cartVersion());
+                principal.getName(), request.paymentMethod(), idempotencyKey, request.cartVersion());
     }
 
     @GetMapping

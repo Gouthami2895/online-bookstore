@@ -1,5 +1,8 @@
 package com.bookstore.backend.service;
 
+import com.bookstore.backend.entity.PaymentMethod;
+import com.bookstore.backend.entity.Payment;
+import com.bookstore.backend.payment.PaymentService;
 import com.bookstore.backend.dto.OrderResponse;
 import com.bookstore.backend.entity.*;
 import com.bookstore.backend.repository.*;
@@ -46,6 +49,9 @@ class OrderServiceTest {
     @Mock
     private EntityManager entityManager;
 
+    @Mock
+    private PaymentService paymentService;
+
     @InjectMocks
     private OrderService orderService;
 
@@ -86,8 +92,11 @@ class OrderServiceTest {
             return null;
         }).when(entityManager).refresh(book);
 
+        when(paymentService.pay(PaymentMethod.UPI, new BigDecimal("1000.00")))
+                .thenReturn(new Payment(PaymentMethod.UPI, new BigDecimal("1000.00")));
+
         OrderResponse response = orderService.placeOrder(
-                email, "key-1", CartVersion.from(List.of(cartItem)));
+                email, PaymentMethod.UPI, "key-1", CartVersion.from(List.of(cartItem)));
 
         assertEquals(OrderStatus.PLACED, response.status());
         assertEquals(new BigDecimal("1000.00"),
@@ -111,7 +120,7 @@ class OrderServiceTest {
                 .thenReturn(List.of());
 
         assertThrows(ResponseStatusException.class,
-                () -> orderService.placeOrder(email, "key-empty", CartVersion.from(List.of())));
+                () -> orderService.placeOrder(email, PaymentMethod.UPI, "key-empty", CartVersion.from(List.of())));
 
         verify(orderRepository, never()).save(any());
     }
@@ -226,7 +235,7 @@ class OrderServiceTest {
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
                 () -> orderService.placeOrder(
-                        email, "key-insufficient", CartVersion.from(List.of(cartItem))));
+                        email, PaymentMethod.UPI, "key-insufficient", CartVersion.from(List.of(cartItem))));
 
         assertEquals(HttpStatus.CONFLICT,
                 exception.getStatusCode());
@@ -248,7 +257,7 @@ class OrderServiceTest {
         when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(lockedBook));
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> orderService.placeOrder(email, "price-key", CartVersion.from(List.of(cartItem))));
+                () -> orderService.placeOrder(email, PaymentMethod.UPI, "price-key", CartVersion.from(List.of(cartItem))));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verify(bookRepository, never()).deductStockIfAvailable(anyLong(), anyInt());

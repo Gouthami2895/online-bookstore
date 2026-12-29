@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { orderApi } from '../api/orderApi.js';
 import { HTTP_STATUS } from '../constants/httpStatus.js';
+import useCart from './useCart.js';
+import { PAYMENT_METHODS } from '../constants/paymentMethods.js';
 import useCheckoutState from './useCheckoutState.js';
 
 function canRetry(error) {
@@ -18,17 +20,26 @@ function canRetry(error) {
   );
 }
 
-export default function useCheckout({
-  email,
-  cart,
-  cartLoading,
-  cartStale,
-  cartBusy,
-  refreshCart,
-  setCartStale,
-}) {
-  const { attempt, confirmation, setAttempt, setConfirmation } = useCheckoutState(email);
-  const [busy, setBusy] = useState(false);
+export default function useCheckout(email) {
+  const cartState = useCart(email);
+  const {
+    cart,
+    initialLoading: cartLoading,
+    stale: cartStale,
+    busy: cartBusy,
+    refresh: refreshCart,
+    setStale: setCartStale,
+  } = cartState;
+  const { attempt, confirmation, setAttempt, setConfirmation, busy, setBusy, setLastOrderId } =
+    useCheckoutState(email);
+  const reviewedVersion = useLocation().state?.reviewedVersion;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const checkoutLock = useRef(false);
@@ -41,7 +52,10 @@ export default function useCheckout({
   const visibleAttempt = restoredConflict ? null : attempt;
   const conflictMessage = attempt?.conflictMessage || 'Checkout needs an updated cart summary.';
   const requiresConfirmation = Boolean(
-    confirmation?.requiredVersion && confirmation.confirmedVersion !== cart?.cartVersion,
+    restoredConflict ||
+    (confirmation?.requiredVersion
+      ? confirmation.confirmedVersion !== cart?.cartVersion
+      : reviewedVersion && reviewedVersion !== cart?.cartVersion),
   );
 
   async function refreshConflictSummary(conflictedAttempt) {
@@ -89,8 +103,10 @@ export default function useCheckout({
     }
   }
 
-  async function checkout() {
+  async function checkout(paymentMethod) {
     if (
+      busy ||
+      attempt?.invalid ||
       checkoutLock.current ||
       refreshLock.current ||
       cartBusy ||
@@ -101,7 +117,13 @@ export default function useCheckout({
       return;
     }
     if (attempt?.conflict) return;
-    if (!attempt && (!cart?.cartVersion || !cart.items.length || requiresConfirmation)) {
+    if (
+      !attempt &&
+      (!Object.hasOwn(PAYMENT_METHODS, paymentMethod) ||
+        !cart?.cartVersion ||
+        !cart.items.length ||
+        requiresConfirmation)
+    ) {
       return;
     }
 
@@ -111,7 +133,10 @@ export default function useCheckout({
     let currentAttempt = attempt;
 
     if (!currentAttempt) {
-      currentAttempt = { key: crypto.randomUUID(), body: { cartVersion: cart.cartVersion } };
+      currentAttempt = {
+        key: crypto.randomUUID(),
+        body: { cartVersion: cart.cartVersion, paymentMethod },
+      };
       if (!setAttempt(currentAttempt)) {
         setError(new Error('Could not save checkout retry details. Checkout was not started.'));
         checkoutLock.current = false;
@@ -122,9 +147,12 @@ export default function useCheckout({
 
     try {
       const result = await orderApi.place(currentAttempt);
+      if (!result?.id) throw new Error('Missing order confirmation. Retry to check the result.');
       setAttempt(null);
       setConfirmation(null);
-      navigate(`/orders/${result.id}`, { replace: true, state: { placed: true } });
+      setLastOrderId(result.id);
+      if (mounted.current)
+        navigate(`/orders/${result.id}`, { replace: true, state: { placed: true } });
     } catch (checkoutError) {
       if (checkoutError.status === HTTP_STATUS.CONFLICT) {
         const conflictedAttempt = {
@@ -156,6 +184,9 @@ export default function useCheckout({
   }
 
   return {
+    cartState,
+    proceed: () => navigate('/payment', { state: { reviewedVersion: cart?.cartVersion } }),
+    discardAttempt: () => setAttempt(null),
     attempt: visibleAttempt,
     busy,
     refreshing,
@@ -166,7 +197,7 @@ export default function useCheckout({
             message: `${conflictMessage} The cart has been refreshed. Confirm the current summary before placing a new order.`,
           }
         : null),
-    requiresConfirmation: requiresConfirmation || restoredConflict,
+    requiresConfirmation,
     checkout,
     retryCartRefresh,
     confirmSummary,

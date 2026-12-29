@@ -87,3 +87,39 @@
     grid-column: 1 / -1;
   }
 }
+
+.payment-methods {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.payment-methods legend {
+  font-weight: 700;
+}
+
+.payment-methods label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.payment-methods input {
+  width: auto;
+  accent-color: var(--green);
+}
+
+.summary .form input {
+  margin-top: 6px;
+}
+
+.summary .form input[aria-invalid='true'] {
+  border-color: #8d3029;
+}
+
+.payment-error {
+  display: block;
+  margin-top: 5px;
+  color: #8d3029;
+}

@@ -110,7 +110,10 @@ describe('API client contracts', () => {
     await cartApi.updateItem(3, 4);
     await cartApi.removeItem(3);
     await cartApi.clear();
-    const attempt = { key: 'checkout-key', body: { cartVersion: 'cart-version' } };
+    const attempt = {
+      key: 'checkout-key',
+      body: { paymentMethod: 'UPI', cartVersion: 'cart-version' },
+    };
     await orderApi.place(attempt);
     await orderApi.list(0, 8);
     await orderApi.get(7);
@@ -166,9 +169,9 @@ describe('API client contracts', () => {
     await expect(bookApi.list(0, 8, '')).rejects.toThrow('Cannot reach the bookstore server');
 
     const calls = mockFetch(() => json({ message: 'Unavailable' }, 503));
-    await expect(orderApi.place({ key: 'key', body: { cartVersion: 'v1' } })).rejects.toMatchObject(
-      { status: 503 },
-    );
+    await expect(
+      orderApi.place({ key: 'key', body: { paymentMethod: 'UPI', cartVersion: 'v1' } }),
+    ).rejects.toMatchObject({ status: 503 });
     expect(calls).toHaveLength(1);
   });
 

@@ -43,10 +43,36 @@ Idempotency-Key: 6a4f8b43-5a9b-4b82-813a-dbc4e27574d6
 Content-Type: application/json
 X-CSRF-TOKEN: <session CSRF token>
 
-{"cartVersion":"<value returned by GET /api/cart>"}
+{"cartVersion":"<value returned by GET /api/cart>","paymentMethod":"UPI"}
 ```
 
-Use one 1 to 128 character key per checkout attempt and reuse that key and version on network retries. A replay returns the original order without another deduction and leaves any newer cart untouched. Reusing the key with a different version, or confirming a cart whose prices/quantities changed, returns `409 Conflict`; refresh the cart and request confirmation before starting a new attempt with a new key.
+Only the frontend validates the dummy card fields or UPI ID. The request contains just the cart version and method. The required method is `CREDIT_CARD`, `DEBIT_CARD` or `UPI`. Missing or invalid values return HTTP 400.
+
+Use one 1 to 128 character key per checkout attempt and reuse that key, version and method on network retries. A replay returns the original order without another deduction and leaves any newer cart untouched. Reusing the key with a different version or method, or confirming a cart whose prices/quantities changed, returns `409 Conflict`; refresh the cart and request confirmation before starting a new attempt with a new key.
 - Registration and login use the existing `/api/auth` endpoints and session authentication. Authenticated state-changing requests require the session CSRF token.
 - Email uniqueness is enforced by the database; simultaneous duplicate registrations return HTTP 409.
-- Payment processing and payment providers are outside the assessment scope.
+
+The server calculates the total. Checkout, order history entries, details and cancellation include the same payment fields. Example response excerpt
+
+```json
+{
+  "id": 1024,
+  "status": "PLACED",
+  "totalAmount": 1200.00,
+  "payment": {
+    "transactionId": "1783f645-9f31-4b8d-bacd-7226bbb46f13",
+    "method": "UPI",
+    "status": "SUCCESS",
+    "amount": 1200.00,
+    "paidAt": "2026-12-29T10:00:00Z"
+  }
+}
+```
+
+## Payment design
+
+Spring injects the payment strategies into `PaymentService`, which looks them up by method. Each strategy shares the same simulated success behavior. Adding a method requires an enum value and a strategy component, with no changes to `OrderService`.
+
+Inventory deduction, order, payment, retry record and cart clearing share one local transaction. A failure rolls back all of them. Cancellation restores stock and keeps the original SUCCESS payment as history.
+
+Payments are simulated. There is no gateway, real charge or refund processing. Dummy inputs stay in the form until submission, method change or leaving the page. They are never transmitted or saved to browser storage or H2. Restarting the backend clears the in-memory H2 database.

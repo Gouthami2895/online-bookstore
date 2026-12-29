@@ -31,6 +31,10 @@ public class Order {
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
+    @OneToOne(cascade = CascadeType.ALL)
+    @JoinColumn(name = "payment_id", unique = true)
+    private Payment payment;
+
     @OneToMany(
             mappedBy = "order",
             cascade = CascadeType.ALL,
@@ -50,11 +54,28 @@ public class Order {
 
     public void addItem(Book book, int quantity) {
 
+        if (payment != null) {
+            throw new IllegalStateException("Cannot change a paid order");
+        }
         OrderItem item = new OrderItem(this, book, quantity);
 
         items.add(item);
 
         totalAmount = totalAmount.add(item.getSubtotal());
+    }
+
+    public void recordPayment(Payment payment) {
+        if (this.payment != null || status != OrderStatus.PLACED) {
+            throw new IllegalStateException("Order cannot accept payment");
+        }
+        if (totalAmount.compareTo(payment.getAmount()) != 0) {
+            throw new IllegalArgumentException("Payment must match the order total");
+        }
+        this.payment = payment;
+    }
+
+    public Payment getPayment() {
+        return payment;
     }
 
     public boolean canCancel() {

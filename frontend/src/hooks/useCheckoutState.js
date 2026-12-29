@@ -9,6 +9,10 @@ export default function useCheckoutState(email) {
 
   const entry = email ? context.getEntry(email) : {};
   return {
+    lastOrderId: entry.lastOrderId,
+    setLastOrderId: (id) => context.updateEntry(email, 'lastOrderId', id),
+    busy: Boolean(entry.busy),
+    setBusy: (busy) => context.updateEntry(email, 'busy', busy),
     attempt: entry.attempt || null,
     confirmation: entry.confirmation || null,
     setAttempt: (attempt) => context.updateEntry(email, 'attempt', attempt),

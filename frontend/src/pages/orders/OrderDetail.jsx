@@ -1,3 +1,4 @@
+import PaymentDetails from './PaymentDetails.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { orderApi } from '../../api/orderApi.js';
@@ -68,7 +69,10 @@ function OrderDetails({ id }) {
       <ErrorMessage error={error} />
       {location.state?.placed && order?.status === ORDER_STATUS.PLACED && (
         <div className="notice success" role="status">
-          Order placed successfully.
+          {order.payment?.status === 'SUCCESS'
+            ? 'Payment successful.'
+            : 'Order placed successfully.'}{' '}
+          Order ID: {order.id}
         </div>
       )}
       {loading ? (
@@ -91,6 +95,7 @@ function OrderDetails({ id }) {
           </section>
           <aside className="panel summary">
             <h2>Order summary</h2>
+            <PaymentDetails payment={order.payment} />
             <div className="summary-line total">
               <span>Total</span>
               <strong>{formatCurrency(order.totalAmount)}</strong>
