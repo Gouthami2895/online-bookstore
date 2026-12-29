@@ -4,23 +4,14 @@ import ErrorMessage from '../../components/common/ErrorMessage.jsx';
 import Loading from '../../components/common/Loading.jsx';
 import QuantityControl from '../../components/common/QuantityControl.jsx';
 import useAuth from '../../hooks/useAuth.js';
-import useCart from '../../hooks/useCart.js';
 import useCheckout from '../../hooks/useCheckout.js';
 import { MAX_CART_QUANTITY } from '../../constants/cart.js';
 import { formatCurrency } from '../../utils/currency.js';
 
 export default function Cart() {
   const { user } = useAuth();
-  const cartState = useCart(user.email);
-  const checkout = useCheckout({
-    email: user.email,
-    cart: cartState.cart,
-    cartLoading: cartState.initialLoading,
-    cartStale: cartState.stale,
-    cartBusy: cartState.busy,
-    refreshCart: cartState.refresh,
-    setCartStale: cartState.setStale,
-  });
+  const checkout = useCheckout(user.email);
+  const { cartState } = checkout;
   const cart = cartState.cart;
   const controlsLocked =
     cartState.busy ||
@@ -74,9 +65,9 @@ export default function Cart() {
               disabled={
                 checkout.busy || checkout.refreshing || cartState.busy || cartState.initialLoading
               }
-              onClick={checkout.checkout}
+              onClick={checkout.proceed}
             >
-              {checkout.busy ? 'Please wait…' : 'Retry checkout'}
+              Resume payment
             </button>
             {refreshButton()}
           </aside>
@@ -160,13 +151,9 @@ export default function Cart() {
                 className={`checkout-button${cartState.busy || checkout.refreshing ? ' cart-updating' : ''}`}
                 disabled={checkoutDisabled}
                 aria-busy={checkout.busy}
-                onClick={checkout.checkout}
+                onClick={checkout.proceed}
               >
-                {checkout.busy
-                  ? 'Placing order...'
-                  : checkout.attempt
-                    ? 'Retry checkout'
-                    : 'Place order'}
+                {checkout.attempt ? 'Resume payment' : 'Proceed to payment'}
               </button>
             )}
             {checkout.attempt && !checkout.attempt.conflict && (
@@ -175,7 +162,7 @@ export default function Cart() {
                 retried.
               </p>
             )}
-            <p className="muted">Demo checkout. No payment collected.</p>
+            <p className="muted">Simulated payment only. No real money is collected.</p>
           </aside>
         </div>
       )}

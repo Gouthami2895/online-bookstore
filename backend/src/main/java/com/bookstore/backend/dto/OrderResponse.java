@@ -11,6 +11,7 @@ public record OrderResponse(
         OrderStatus status,
         BigDecimal totalAmount,
         Instant createdAt,
-        List<OrderItemResponse> items
+        List<OrderItemResponse> items,
+        PaymentResponse payment
 ) {
 }

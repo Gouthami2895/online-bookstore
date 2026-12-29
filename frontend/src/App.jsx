@@ -9,6 +9,7 @@ import Register from './pages/auth/Register.jsx';
 import Cart from './pages/cart/Cart.jsx';
 import Catalog from './pages/books/Catalog.jsx';
 import OrderDetail from './pages/orders/OrderDetail.jsx';
+import Payment from './pages/payment/Payment.jsx';
 import Orders from './pages/orders/Orders.jsx';
 
 export default function App() {
@@ -31,6 +32,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Cart />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/payment"
+              element={
+                <ProtectedRoute>
+                  <Payment key={user?.email} />
                 </ProtectedRoute>
               }
             />

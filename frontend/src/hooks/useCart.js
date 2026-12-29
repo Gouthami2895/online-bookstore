@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useCheckoutState from './useCheckoutState.js';
 import { cartApi } from '../api/cartApi.js';
 
 export default function useCart(owner) {
+  // A checkout can finish after the user navigates back to the cart or catalogue.
+  const { lastOrderId } = useCheckoutState(owner);
   const [snapshot, setSnapshot] = useState({ owner: null, cart: null, error: null, stale: false });
   const [busy, setBusy] = useState(false);
   const [pendingBookId, setPendingBookId] = useState(null);
   const readId = useRef(0);
   const mutationLock = useRef(false);
   const enabled = Boolean(owner);
-  const initialLoading = enabled && snapshot.owner !== owner;
+  const initialLoading =
+    enabled && (snapshot.owner !== owner || snapshot.lastOrderId !== lastOrderId);
   const cart = initialLoading || !enabled ? null : snapshot.cart;
   const error = snapshot.owner === owner ? snapshot.error : null;
   const stale = enabled && snapshot.owner === owner && snapshot.stale;
@@ -20,13 +24,14 @@ export default function useCart(owner) {
         const freshCart = await cartApi.get(signal);
         const applied = currentRead === readId.current && !signal?.aborted;
         if (applied) {
-          setSnapshot({ owner, cart: freshCart, error: null, stale: false });
+          setSnapshot({ owner, lastOrderId, cart: freshCart, error: null, stale: false });
         }
         return { cart: freshCart, applied };
       } catch (refreshError) {
         if (currentRead === readId.current && !signal?.aborted) {
           setSnapshot((current) => ({
             owner,
+            lastOrderId,
             cart: current.owner === owner ? current.cart : null,
             error: refreshError,
             stale: true,
@@ -35,7 +40,7 @@ export default function useCart(owner) {
         throw refreshError;
       }
     },
-    [owner],
+    [owner, lastOrderId],
   );
 
   useEffect(() => {

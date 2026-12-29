@@ -44,3 +44,8 @@
     gap: 12px;
   }
 }
+
+.payment-details {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}

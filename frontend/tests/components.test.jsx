@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Catalog from '../src/pages/books/Catalog.jsx';
+import App from '../src/App.jsx';
+import Payment from '../src/pages/payment/Payment.jsx';
 import Cart from '../src/pages/cart/Cart.jsx';
 import { bookApi } from '../src/api/bookApi.js';
 import { cartApi } from '../src/api/cartApi.js';
@@ -391,24 +393,24 @@ describe('cart quantity and checkout interactions', () => {
     );
     renderCart();
 
-    const placeOrder = await screen.findByRole('button', { name: 'Place order' });
+    const placeOrder = await screen.findByRole('button', { name: 'Proceed to payment' });
     await userEvent.click(await screen.findByRole('button', { name: 'Increase Rust in Practice' }));
-    expect(screen.getByRole('button', { name: 'Place order' })).toBe(placeOrder);
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBe(placeOrder);
     expect(placeOrder).toBeDisabled();
     expect(placeOrder).toHaveClass('checkout-button', 'cart-updating');
-    expect(placeOrder).toHaveTextContent('Place order');
+    expect(placeOrder).toHaveTextContent('Proceed to payment');
     expect(orderApi.place).not.toHaveBeenCalled();
 
     await act(async () => resolveUpdate());
     await waitFor(() => expect(resolveRefresh).toBeDefined());
-    expect(screen.getByRole('button', { name: 'Place order' })).toBe(placeOrder);
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBe(placeOrder);
     expect(placeOrder).toBeDisabled();
-    expect(placeOrder).toHaveTextContent('Place order');
+    expect(placeOrder).toHaveTextContent('Proceed to payment');
     expect(orderApi.place).not.toHaveBeenCalled();
 
     await act(async () => resolveRefresh());
     await waitFor(() => expect(placeOrder).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Place order' })).toBe(placeOrder);
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBe(placeOrder);
   });
 
   it('allows reducing an item even when its current quantity exceeds available stock', async () => {
@@ -463,6 +465,231 @@ describe('cart quantity and checkout interactions', () => {
     ).toBeTruthy();
   });
 
+  function renderPayment() {
+    return render(
+      <MemoryRouter>
+        <CheckoutProvider>
+          <Payment />
+        </CheckoutProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  function renderApp(path) {
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <CheckoutProvider>
+          <App />
+        </CheckoutProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  const now = new Date();
+  const currentExpiry =
+    String(now.getMonth() + 1).padStart(2, '0') + '/' + String(now.getFullYear()).slice(-2);
+  function enter(label, value) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  function fillDemo(method) {
+    if (method === 'UPI') return enter('UPI ID', 'demo@upi');
+    enter('Cardholder name', 'Demo User');
+    enter('Card number', '4111111111111111');
+    enter('Expiry date (MM/YY)', currentExpiry);
+    enter('CVV', '123');
+  }
+
+  it('validates dummy fields and clears them when switching methods', async () => {
+    cartApi.get.mockResolvedValue(cartData([cartItem()]));
+    renderPayment();
+    await userEvent.click(await screen.findByLabelText('Credit Card'));
+    const button = screen.getByText('Pay Now');
+    expect(button).toBeDisabled();
+    expect(screen.getByLabelText('CVV')).toHaveAttribute('type', 'password');
+    expect(screen.queryByLabelText('UPI ID')).toBeNull();
+    fireEvent.blur(screen.getByLabelText('Cardholder name'));
+    expect(screen.getByText('Enter a test cardholder name.')).toBeVisible();
+    fillDemo('Credit Card');
+    expect(button).toBeEnabled();
+    for (const [label, value] of [
+      ['Cardholder name', '  '],
+      ['Card number', '411111111111111a'],
+      ['Card number', '123'],
+      ['CVV', '1ab'],
+      ['CVV', '1234'],
+      ['Expiry date (MM/YY)', '13/99'],
+      ['Expiry date (MM/YY)', '01/00'],
+      ['Expiry date (MM/YY)', '1/99'],
+    ]) {
+      enter(label, value);
+      const input = screen.getByLabelText(label);
+      fireEvent.blur(input);
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAccessibleDescription();
+      expect(button).toBeDisabled();
+      fillDemo('Credit Card');
+    }
+    await userEvent.click(screen.getByLabelText('Debit Card'));
+    for (const label of ['Cardholder name', 'Card number', 'Expiry date (MM/YY)', 'CVV'])
+      expect(screen.getByLabelText(label)).toHaveValue('');
+    await userEvent.click(screen.getByLabelText('UPI'));
+    expect(screen.queryByLabelText('Card number')).toBeNull();
+    expect(screen.queryByLabelText('CVV')).toBeNull();
+    for (const value of ['demo', '@upi', 'demo@', 'a b@upi', 'a@@upi']) {
+      enter('UPI ID', value);
+      fireEvent.blur(screen.getByLabelText('UPI ID'));
+      expect(screen.getByText('Use a test ID like demo@upi.')).toBeVisible();
+      expect(screen.getByText('Pay Now')).toBeDisabled();
+    }
+    fillDemo('UPI');
+    await userEvent.click(screen.getByLabelText('Credit Card'));
+    await userEvent.click(screen.getByLabelText('UPI'));
+    expect(screen.getByLabelText('UPI ID')).toHaveValue('');
+    expect(orderApi.place).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Credit Card', 'CREDIT_CARD'],
+    ['UPI', 'UPI'],
+  ])('keeps %s test values out of saved attempts and retries', async (label, method) => {
+    cartApi.get.mockResolvedValue(cartData([cartItem()]));
+    orderApi.place.mockRejectedValueOnce(new Error('Offline'));
+    const writes = jest.spyOn(Storage.prototype, 'setItem');
+    const view = renderPayment();
+    await userEvent.click(await screen.findByLabelText(label));
+    fillDemo(label);
+    await userEvent.click(screen.getByText('Pay Now'));
+    await screen.findByText('Retry checkout');
+    const attempt = {
+      key: expect.any(String),
+      body: { cartVersion: 'cart-v1', paymentMethod: method },
+    };
+    expect(orderApi.place).toHaveBeenCalledWith(attempt);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(writes.mock.calls[0][1])).toEqual(attempt);
+    view.unmount();
+    renderPayment();
+    const retry = await screen.findByText('Retry checkout');
+    expect(screen.queryByLabelText('UPI ID')).toBeNull();
+    expect(screen.queryByLabelText('Card number')).toBeNull();
+    await userEvent.click(retry);
+    expect(orderApi.place.mock.calls[1]).toEqual(orderApi.place.mock.calls[0]);
+  });
+
+  async function pay() {
+    await userEvent.click(await screen.findByLabelText('UPI'));
+    fillDemo('UPI');
+    await userEvent.click(screen.getByRole('button', { name: 'Pay Now' }));
+  }
+
+  it('reloads the cart if payment completes after navigating back', async () => {
+    let finish;
+    cartApi.get.mockResolvedValue(cartData([cartItem()]));
+    orderApi.place.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderApp('/payment');
+    await pay();
+    await userEvent.click(screen.getByText('Back to cart'));
+    expect(await screen.findByText('Resume payment')).toBeDisabled();
+    cartApi.get.mockResolvedValue(cartData());
+    await act(async () => finish({ id: 8 }));
+    expect(await screen.findByText('Your cart is empty')).toBeInTheDocument();
+    expect(orderApi.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('protects payment and prevents paying an empty cart', async () => {
+    useAuth.mockReturnValue({ user: null });
+    const view = renderApp('/payment');
+    expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+    expect(cartApi.get).not.toHaveBeenCalled();
+    view.unmount();
+    useAuth.mockReturnValue({ user: { email: 'reader@example.com' } });
+    renderPayment();
+    expect(await screen.findByText('Your cart is empty')).toBeInTheDocument();
+    expect(screen.queryByText('Pay Now')).toBeNull();
+  });
+
+  it('requires review if the payment page loads a different cart', async () => {
+    cartApi.get
+      .mockResolvedValueOnce(cartData([cartItem()]))
+      .mockResolvedValue(cartData([cartItem(2)], 'updated'));
+    renderApp('/cart');
+    await userEvent.click(await screen.findByText('Proceed to payment'));
+    await userEvent.click(await screen.findByLabelText('Debit Card'));
+    fillDemo('Debit Card');
+    expect(screen.getByText('Pay Now')).toBeDisabled();
+    await userEvent.click(screen.getByText('I confirm this updated summary'));
+    expect(screen.getByText('Pay Now')).toBeEnabled();
+    expect(orderApi.place).not.toHaveBeenCalled();
+  });
+
+  it('recovers from an older attempt without choosing a method', async () => {
+    sessionStorage.setItem(
+      'bookstore.checkout.reader%40example.com',
+      JSON.stringify({ key: 'old', body: { cartVersion: 'v1' } }),
+    );
+    cartApi.get.mockResolvedValue(cartData([cartItem()]));
+    renderPayment();
+    await userEvent.click(await screen.findByText('Discard old attempt'));
+    expect(await screen.findByText('Pay Now')).toBeDisabled();
+    expect(orderApi.place).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Credit Card', 'CREDIT_CARD'],
+    ['Debit Card', 'DEBIT_CARD'],
+    ['UPI', 'UPI'],
+  ])('pays by %s and retains the receipt after cancellation', async (label, method) => {
+    const order = {
+      id: 72,
+      status: 'PLACED',
+      items: [],
+      totalAmount: 20,
+      createdAt: '2026-12-01T12:00:00Z',
+      payment: {
+        transactionId: 'server-id',
+        method,
+        status: 'SUCCESS',
+        amount: 20,
+        paidAt: '2026-12-01T12:00:00Z',
+      },
+    };
+    const cancelled = { ...order, status: 'CANCELLED' };
+    cartApi.get.mockResolvedValue(cartData([cartItem()]));
+    orderApi.place.mockResolvedValue(order);
+    orderApi.get.mockResolvedValue(order);
+    orderApi.cancel.mockResolvedValue(cancelled);
+    orderApi.list.mockResolvedValue(page([cancelled]));
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/cart');
+    await userEvent.click(await screen.findByText('Proceed to payment'));
+    expect(await screen.findByText('Pay Now')).toBeDisabled();
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getAllByText(/20.00/).length).toBeGreaterThan(0);
+    expect(orderApi.place).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText(label));
+    fillDemo(label);
+    await userEvent.click(screen.getByText('Pay Now'));
+    expect(await screen.findByText(/Payment successful/)).toBeInTheDocument();
+    expect(orderApi.place).toHaveBeenCalledWith({
+      key: expect.any(String),
+      body: { cartVersion: 'cart-v1', paymentMethod: method },
+    });
+    expect(screen.getByText('Order #72')).toBeInTheDocument();
+    expect(screen.getByText(/server-id/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Cancel order'));
+    expect(await screen.findByText(/has been cancelled/)).toBeInTheDocument();
+    expect(screen.getByText(/server-id/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText(/All orders/));
+    expect(await screen.findByText(/server-id/)).toBeInTheDocument();
+    expect(screen.getByText(/SUCCESS/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(label))).toBeInTheDocument();
+  });
+
   it('blocks duplicate checkout submissions', async () => {
     let releaseOrder;
     cartApi.get.mockResolvedValue(cartData([cartItem(1)], 'version-one'));
@@ -476,19 +703,21 @@ describe('cart quantity and checkout interactions', () => {
     render(
       <MemoryRouter>
         <CheckoutProvider>
-          <Cart />
+          <Payment />
           <CurrentPath />
         </CheckoutProvider>
       </MemoryRouter>,
     );
-    const placeOrder = await screen.findByRole('button', { name: 'Place order' });
+    await userEvent.click(await screen.findByLabelText('UPI'));
+    fillDemo('UPI');
+    const placeOrder = await screen.findByRole('button', { name: 'Pay Now' });
     fireEvent.click(placeOrder);
     fireEvent.click(placeOrder);
     await waitFor(() => expect(orderApi.place).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole('button', { name: 'Placing order...' })).toBe(placeOrder);
+    expect(await screen.findByRole('button', { name: 'Processing...' })).toBe(placeOrder);
     expect(orderApi.place.mock.calls[0][0]).toEqual({
       key: 'one-key',
-      body: { cartVersion: 'version-one' },
+      body: { paymentMethod: 'UPI', cartVersion: 'version-one' },
     });
     await act(async () => releaseOrder({ id: 9 }));
     expect(screen.getByTestId('current-path')).toHaveTextContent('/orders/9');
@@ -505,7 +734,7 @@ describe('cart quantity and checkout interactions', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Decrease Rust in Practice' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Cart refresh unavailable');
-    expect(screen.getByRole('button', { name: 'Place order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBeDisabled();
     expect(orderApi.place).not.toHaveBeenCalled();
   });
 
@@ -515,17 +744,21 @@ describe('cart quantity and checkout interactions', () => {
       .mockRejectedValueOnce(new Error('Cannot reach the bookstore server.'))
       .mockResolvedValueOnce({ id: 11 });
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('retained-key');
-    const view = renderCart();
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    const view = renderPayment();
+    await pay();
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Cannot reach the bookstore server.',
     );
     const firstAttempt = orderApi.place.mock.calls[0][0];
     expect(screen.getByRole('button', { name: 'Retry checkout' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Increase Rust in Practice' }).disabled).toBe(true);
-
+    expect(screen.getByLabelText('Credit Card')).toBeDisabled();
     view.unmount();
-    renderCart();
+    const cartView = renderCart();
+    expect(await screen.findByRole('button', { name: 'Increase Rust in Practice' })).toBeDisabled();
+    cartView.unmount();
+    cartApi.get.mockResolvedValue(cartData());
+
+    renderPayment();
     await userEvent.click(await screen.findByRole('button', { name: 'Retry checkout' }));
     await waitFor(() => expect(orderApi.place).toHaveBeenCalledTimes(2));
     expect(orderApi.place.mock.calls[1][0]).toEqual(firstAttempt);
@@ -537,8 +770,8 @@ describe('cart quantity and checkout interactions', () => {
       .mockRejectedValueOnce(Object.assign(new Error('Temporarily unavailable'), { status: 503 }))
       .mockResolvedValueOnce({ id: 13 });
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('server-retry-key');
-    renderCart();
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    renderPayment();
+    await pay();
     await screen.findByRole('alert');
     const originalRequest = orderApi.place.mock.calls[0][0];
     await userEvent.click(screen.getByRole('button', { name: 'Retry checkout' }));
@@ -552,9 +785,10 @@ describe('cart quantity and checkout interactions', () => {
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('same-retry-key');
     useAuth.mockReturnValue({ user: { email: 'reader@example.com' } });
     render(
-      <MemoryRouter initialEntries={['/cart']}>
+      <MemoryRouter initialEntries={['/payment']}>
         <CheckoutProvider>
           <Routes>
+            <Route path="/payment" element={<Payment />} />
             <Route path="/cart" element={<Cart />} />
             <Route path="/" element={<Catalog />} />
           </Routes>
@@ -562,7 +796,7 @@ describe('cart quantity and checkout interactions', () => {
       </MemoryRouter>,
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    await pay();
     expect(await screen.findByRole('button', { name: 'Retry checkout' })).toBeInTheDocument();
     const originalRequest = orderApi.place.mock.calls[0][0];
     await userEvent.click(screen.getByRole('link', { name: 'Continue shopping' }));
@@ -572,6 +806,7 @@ describe('cart quantity and checkout interactions', () => {
     const returnLink = screen.getByRole('link', { name: /Return to your cart to retry/ });
     expect(returnLink).toHaveAttribute('href', '/cart');
     await userEvent.click(returnLink);
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Retry checkout' }));
     await waitFor(() => expect(orderApi.place).toHaveBeenCalledTimes(2));
     expect(orderApi.place.mock.calls[1][0]).toEqual(originalRequest);
@@ -591,24 +826,25 @@ describe('cart quantity and checkout interactions', () => {
       .spyOn(globalThis.crypto, 'randomUUID')
       .mockReturnValueOnce('old-key')
       .mockReturnValueOnce('new-key');
-    renderCart();
+    renderPayment();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    await pay();
     await userEvent.click(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),
     );
     expect(screen.queryByRole('alert')).toBeNull();
     const confirmationKey = 'bookstore.checkout.confirmation.reader%40example.com';
     expect(sessionStorage.getItem(confirmationKey)).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Place order' }));
+    fillDemo('UPI');
+    await userEvent.click(screen.getByRole('button', { name: 'Pay Now' }));
     await waitFor(() => expect(orderApi.place).toHaveBeenCalledTimes(2));
     expect(orderApi.place.mock.calls[0][0]).toEqual({
       key: 'old-key',
-      body: { cartVersion: 'old-version' },
+      body: { paymentMethod: 'UPI', cartVersion: 'old-version' },
     });
     expect(orderApi.place.mock.calls[1][0]).toEqual({
       key: 'new-key',
-      body: { cartVersion: 'new-version' },
+      body: { paymentMethod: 'UPI', cartVersion: 'new-version' },
     });
     await waitFor(() => expect(sessionStorage.getItem(confirmationKey)).toBeNull());
   });
@@ -624,9 +860,10 @@ describe('cart quantity and checkout interactions', () => {
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('conflicted-key');
     useAuth.mockReturnValue({ user: { email: 'reader@example.com' } });
     render(
-      <MemoryRouter initialEntries={['/cart']}>
+      <MemoryRouter initialEntries={['/payment']}>
         <CheckoutProvider>
           <Routes>
+            <Route path="/payment" element={<Payment />} />
             <Route path="/cart" element={<Cart />} />
             <Route path="/" element={<Catalog />} />
           </Routes>
@@ -634,21 +871,21 @@ describe('cart quantity and checkout interactions', () => {
       </MemoryRouter>,
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    await pay();
     expect(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Place order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pay Now' })).toBeDisabled();
     await userEvent.click(screen.getByRole('link', { name: 'Continue shopping' }));
     await userEvent.click(await screen.findByRole('link', { name: 'Return to your cart' }));
 
     expect(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Place order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBeDisabled();
     expect(orderApi.place).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'I confirm this updated summary' }));
-    expect(screen.getByRole('button', { name: 'Place order' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBeEnabled();
   });
 
   it('requires confirmation again when cart details change after confirmation', async () => {
@@ -662,18 +899,19 @@ describe('cart quantity and checkout interactions', () => {
       throw Object.assign(new Error('Prices changed'), { status: 409 });
     });
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('conflict-version-key');
-    renderCart();
+    renderApp('/payment');
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    await pay();
     await userEvent.click(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Increase Rust in Practice' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Back to cart' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Increase Rust in Practice' }));
 
     expect(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Place order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Proceed to payment' })).toBeDisabled();
     expect(orderApi.place).toHaveBeenCalledTimes(1);
   });
 
@@ -686,13 +924,13 @@ describe('cart quantity and checkout interactions', () => {
     });
     orderApi.place.mockRejectedValue(Object.assign(new Error('Prices changed'), { status: 409 }));
     jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('conflict-key');
-    renderCart();
-    await userEvent.click(await screen.findByRole('button', { name: 'Place order' }));
+    renderPayment();
+    await pay();
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Cart refresh failed: Cart unavailable',
     );
     expect(screen.getByRole('button', { name: 'Refresh cart to continue' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Place order' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Refresh cart to continue' }));
     expect(
       await screen.findByRole('button', { name: 'I confirm this updated summary' }),

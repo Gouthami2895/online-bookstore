@@ -1,5 +1,10 @@
 package com.bookstore.backend.controller;
 
+import jakarta.persistence.PersistenceException;
+import com.bookstore.backend.entity.PaymentMethod;
+import com.bookstore.backend.service.OrderService;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.bookstore.backend.entity.Book;
 import com.bookstore.backend.entity.CartItem;
 import com.bookstore.backend.entity.User;
@@ -10,6 +15,8 @@ import com.bookstore.backend.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -51,6 +58,12 @@ class OrderIntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @Autowired
+    private OrderService orders;
 
     private MockMvc mockMvc;
 
@@ -105,25 +118,101 @@ class OrderIntegrationTest {
         return mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", key)
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(version))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(version))
                         .with(user(email)).with(csrf()))
                 .andReturn();
     }
 
+    private long count(String entity) {
+        return entityManager.createQuery("select count(e) from " + entity + " e", Long.class)
+                .getSingleResult();
+    }
+
     @Test
-    void shouldPlaceOrderAndClearCart() throws Exception {
+    void requiresSupportedMethod() throws Exception {
+        addBookToCart();
+        String version = cartVersion();
+        for (String method : new String[]{"", ",\"paymentMethod\":\"CASH\"", ",\"paymentMethod\":0"}) {
+            mockMvc.perform(post("/api/orders").with(user(email)).with(csrf())
+                            .header("Idempotency-Key", "invalid")
+                            .contentType("application/json")
+                            .content("{\"cartVersion\":\"" + version + "\"" + method + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void paymentSurvivesReplayHistoryAndCancellation() throws Exception {
+        long before = count("Payment");
+        addBookToCart();
+        String version = cartVersion();
+        String body = checkout("original", version).getResponse().getContentAsString();
+        String transaction = JsonPath.read(body, "$.payment.transactionId");
+        UUID.fromString(transaction);
+        Number id = JsonPath.read(body, "$.id");
+        entityManager.flush();
+        entityManager.clear();
+        String replay = checkout("original", version).getResponse().getContentAsString();
+        assertEquals(transaction, (String) JsonPath.read(replay, "$.payment.transactionId"));
+        assertEquals(before + 1, count("Payment"));
+        mockMvc.perform(post("/api/orders").with(user(email)).with(csrf())
+                        .header("Idempotency-Key", "original")
+                        .contentType("application/json")
+                        .content("{\"cartVersion\":\"%s\",\"paymentMethod\":\"DEBIT_CARD\"}".formatted(version)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/orders/{id}", id).with(user(email)))
+                .andExpect(jsonPath("$.payment.transactionId").value(transaction))
+                .andExpect(jsonPath("$.payment.amount").value(1000))
+                .andExpect(jsonPath("$.payment.paidAt").isNotEmpty());
+        mockMvc.perform(patch("/api/orders/{id}/cancel", id).with(user(email)).with(csrf()))
+                .andExpect(jsonPath("$.payment.transactionId").value(transaction));
+        mockMvc.perform(get("/api/orders").with(user(email)))
+                .andExpect(jsonPath("$.content[0].payment.transactionId").value(transaction))
+                .andExpect(jsonPath("$.content[0].payment.status").value("SUCCESS"));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void persistenceFailureRollsBackCheckout() throws Exception {
+        addBookToCart();
+        String version = cartVersion();
+        long payments = count("Payment");
+        long placed = count("Order");
+        assertThrows(PersistenceException.class, () ->
+                transactions.executeWithoutResult(status -> {
+                    var order = orders.placeOrder(email, PaymentMethod.UPI, "rollback", version);
+                    entityManager.flush();
+                    // Force a duplicate primary key after the whole checkout has been flushed.
+                    entityManager.createNativeQuery("""
+                            insert into payments select * from payments where transaction_id = :id
+                            """)
+                            .setParameter("id", order.payment().transactionId())
+                            .executeUpdate();
+                }));
+        assertEquals(payments, count("Payment"));
+        assertEquals(placed, count("Order"));
+        assertEquals(20, bookRepository.findById(testBook.getId()).orElseThrow().getStockQuantity());
+        assertEquals(version, cartVersion());
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaymentMethod.class)
+    void shouldPlaceOrderAndClearCart(PaymentMethod method) throws Exception {
 
         addBookToCart();
 
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
+                        .content("{\"paymentMethod\":\"%s\",\"cartVersion\":\"%s\"}".formatted(method, cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PLACED"))
                 .andExpect(jsonPath("$.totalAmount").value(1000))
+                .andExpect(jsonPath("$.payment.method").value(method.name()))
+                .andExpect(jsonPath("$.payment.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.payment.amount").value(1000))
                 .andExpect(jsonPath("$.items[0].quantity").value(2));
 
         assertTrue(cartItemRepository
@@ -136,7 +225,7 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isBadRequest())
@@ -152,7 +241,7 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"\"}")
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"\"}")
                         .with(user(email)).with(csrf()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Validation failed"))
@@ -167,6 +256,7 @@ class OrderIntegrationTest {
         mockMvc.perform(get("/api/orders")
                         .with(user(email)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].payment.method").value("UPI"))
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].status").value("PLACED"))
                 .andExpect(jsonPath("$.totalElements").value(1))
@@ -194,6 +284,8 @@ class OrderIntegrationTest {
     @Test
     void checkoutRejectsChangedPriceUntilCartIsRefreshed() throws Exception {
         addBookToCart();
+        long payments = count("Payment");
+        long placed = count("Order");
         String displayedVersion = cartVersion();
         entityManager.createNativeQuery("UPDATE books SET price = 600.00 WHERE id = :id")
                 .setParameter("id", testBook.getId()).executeUpdate();
@@ -204,11 +296,13 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(displayedVersion))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(displayedVersion))
                         .with(user(email)).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value(
                         "Cart prices or quantities changed. Refresh the cart and confirm checkout again."));
+        assertEquals(payments, count("Payment"));
+        assertEquals(placed, count("Order"));
         assertEquals(20, bookRepository.findById(testBook.getId()).orElseThrow().getStockQuantity());
         assertEquals(1, cartItemRepository.findAllByUserEmail(email).size());
     }
@@ -223,7 +317,7 @@ class OrderIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email)).with(csrf()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.totalAmount").value(1200))
@@ -249,7 +343,8 @@ class OrderIntegrationTest {
 
         mockMvc.perform(get("/api/orders/{id}", orderId)
                         .with(user("another@test.com")))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.payment").doesNotExist());
     }
 
     @Test
@@ -353,17 +448,21 @@ class OrderIntegrationTest {
 
         addBookToCart();
 
+        long payments = count("Payment");
+        long placed = count("Order");
         testBook.setStockQuantity(1);
         bookRepository.saveAndFlush(testBook);
 
         mockMvc.perform(post("/api/orders")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content("{\"cartVersion\":\"%s\"}".formatted(cartVersion()))
+                        .content("{\"paymentMethod\":\"UPI\",\"cartVersion\":\"%s\"}".formatted(cartVersion()))
                         .with(user(email))
                         .with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Insufficient stock for Java"));
+        assertEquals(payments, count("Payment"));
+        assertEquals(placed, count("Order"));
 
         assertFalse(cartItemRepository
                 .findAllByUserEmail(email).isEmpty());

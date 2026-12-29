@@ -1,3 +1,4 @@
+import PaymentDetails from './PaymentDetails.jsx';
 import { Link } from 'react-router-dom';
 import Empty from '../../components/common/Empty.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
@@ -33,6 +34,7 @@ export default function Orders() {
                 <div>
                   <h2>Order #{order.id}</h2>
                   <p className="muted">{formatDateTime(order.createdAt)}</p>
+                  <PaymentDetails payment={order.payment} />
                 </div>
                 <StatusBadge status={order.status} />
                 <strong>{formatCurrency(order.totalAmount)}</strong>
